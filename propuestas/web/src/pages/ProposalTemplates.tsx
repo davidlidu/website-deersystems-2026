@@ -24,6 +24,13 @@ interface Item {
   details: string[];
   /** Mensualidad que el cliente puede pagar por año (12 meses) al aprobar. */
   annual?: boolean;
+  /** Horas estimadas (interno): el precio de pago único = horas × tarifa. No se muestran al cliente. */
+  hours?: number;
+}
+
+interface Rates {
+  cop: number;
+  usd: number;
 }
 
 export interface TemplateData {
@@ -188,6 +195,7 @@ function TemplatesBody({ onPublished, draft }: { onPublished: (p: ProposalRow, s
   return (
     <>
       <DesignCard />
+      <RatesCard />
       <div className="tpl-toolbar">
         <p>
           Elige una plantilla, ajústala para el cliente y publícala: queda en propuestas con su enlace y el botón de aprobar, lista para enviar por
@@ -335,6 +343,8 @@ function TemplateEditor({
   const [category, setCategory] = useState<Category>(initial.category);
   const [d, setD] = useState<TemplateData>(initial.data);
   const [preview, setPreview] = useState<string | null>(null);
+  const rates = useApi<Rates>('proposal-templates/rates');
+  const rate = rates.data ? (d.currency === 'USD' ? rates.data.usd : rates.data.cop) : 0;
   const { busy, run } = useAction();
   const toast = useToast();
   const set = (patch: Partial<TemplateData>) => setD({ ...d, ...patch });
@@ -418,6 +428,23 @@ function TemplateEditor({
                   <span className="input__prefix">{d.currency === 'USD' ? 'USD $' : '$'}</span>
                   <MoneyInput value={String(it.price || '')} onChange={(v) => setItem(i, { price: Math.round(Number(v) || 0) })} placeholder="0" aria-label="Valor" />
                 </span>
+                {it.billing === 'unico' && (
+                  <span className="input tpl-item__hours" title={rate ? `Horas estimadas: el valor se calcula con la tarifa (${d.currency === 'USD' ? `USD ${rate}` : `$${rate.toLocaleString('es-CO')}`} por hora). El cliente no ve las horas.` : 'Horas estimadas'}>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={it.hours ?? ''}
+                      placeholder="h"
+                      aria-label="Horas"
+                      onChange={(e) => {
+                        const hours = Math.max(0, Number(e.target.value) || 0);
+                        setItem(i, hours ? { hours, ...(rate ? { price: Math.round(hours * rate) } : {}) } : { hours: undefined });
+                      }}
+                    />
+                    <span className="input__suffix">h</span>
+                  </span>
+                )}
                 <span className="input input--chip">
                   <select value={it.billing} onChange={(e) => setItem(i, { billing: e.target.value as Billing })} aria-label="Cobro">
                     {(Object.keys(BILLING) as Billing[]).map((b) => (
@@ -722,6 +749,58 @@ function PublishDialog({
  * El diseño de las propuestas: la plantilla del Cotizador 2026. Cuando la cambias en tu equipo (p. ej. fases
  * desplegables), subes aquí la plantilla-propuesta.html nueva y las propuestas siguientes salen con ella.
  */
+/** Tarifa por hora con la que se cotiza el desarrollo (horas × tarifa, como en el Cotizador 2026). Es interna. */
+function RatesCard() {
+  const { data, setData } = useApi<Rates>('proposal-templates/rates');
+  const [cop, setCop] = useState('');
+  const [usd, setUsd] = useState('');
+  const { busy, run } = useAction();
+  const toast = useToast();
+  useEffect(() => {
+    if (data) {
+      setCop(String(data.cop));
+      setUsd(String(data.usd));
+    }
+  }, [data]);
+  if (!data) return null;
+  const changed = Number(cop) !== data.cop || Number(usd) !== data.usd;
+  return (
+    <div className="push-card tpl-design">
+      <div>
+        <strong>Tarifa por hora</strong>
+        <p className="hint">
+          Con ella se cotiza el desarrollo: precio = horas × tarifa, como en el Cotizador 2026. La IA estima las horas de cada ítem y tú las ajustas en el
+          editor. El cliente nunca ve la tarifa ni las horas.
+        </p>
+      </div>
+      <span className="actions actions--tight tpl-rates">
+        <span className="input tpl-rates__field">
+          <span className="input__prefix">$</span>
+          <MoneyInput value={cop} onChange={setCop} aria-label="Tarifa por hora en pesos" />
+          <span className="input__suffix">COP/h</span>
+        </span>
+        <span className="input tpl-rates__field">
+          <span className="input__prefix">USD</span>
+          <input type="number" min={1} step={0.5} value={usd} onChange={(e) => setUsd(e.target.value)} aria-label="Tarifa por hora en dólares" />
+          <span className="input__suffix">/h</span>
+        </span>
+        <button
+          className="btn btn--outline btn--sm"
+          disabled={busy || !changed || !(Number(cop) > 0) || !(Number(usd) > 0)}
+          onClick={() =>
+            run(async () => {
+              setData(await api<Rates>('PUT', 'proposal-templates/rates', { cop: Number(cop), usd: Number(usd) }));
+              toast('Tarifa guardada.');
+            })
+          }
+        >
+          Guardar
+        </button>
+      </span>
+    </div>
+  );
+}
+
 function DesignCard() {
   const { data, setData } = useApi<{ custom: boolean; updatedAt: string | null; size: number }>('proposal-templates/design');
   const input = useRef<HTMLInputElement>(null);

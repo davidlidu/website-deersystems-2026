@@ -34,7 +34,20 @@ export interface TemplateItem {
   details: string[];
   /** Cobro mensual que el cliente puede pagar por año (12 meses) al aprobar. */
   annual: boolean;
+  /** Horas estimadas (interno: el precio de pago único = horas × tarifa). Nunca se muestran al cliente. */
+  hours?: number;
 }
+
+// ───────── Tarifa por hora (como meta.tarifa del Cotizador 2026) ─────────
+
+export interface Rates {
+  cop: number;
+  usd: number;
+}
+
+const DEFAULT_RATES: Rates = { cop: 50_000, usd: 20 };
+export const getRates = (): Rates => ({ ...DEFAULT_RATES, ...(db.getSetting<Partial<Rates>>('proposal_rates') ?? {}) });
+const rateFor = (currency: 'COP' | 'USD', r = getRates()) => (currency === 'USD' ? r.usd : r.cop);
 
 export interface TemplateData {
   /** Lo que ve el cliente como título de la propuesta. */
@@ -104,6 +117,7 @@ export function cleanData(raw: unknown): TemplateData {
         optional: i.optional === true,
         details: lines(i.details, 20),
         annual: i.annual === true && i.billing === 'mensual',
+        ...(Number(i.hours) > 0 ? { hours: Math.min(2000, Math.round(Number(i.hours) * 2) / 2) } : {}),
       },
     ];
   });
@@ -850,18 +864,44 @@ export async function draftWithAi(brief: string, opts: { files?: AiFile[]; fromE
   const source = opts.fromEmail
     ? `Te paso una solicitud de cotización que llegó por correo (con el texto de sus adjuntos y, si los hay, los PDF o imágenes adjuntos). Arma la propuesta que responde a lo que piden: un ítem por cada entregable o módulo que pidan, con lo que incluye en "details". Usa los precios que aparezcan en el correo o en la descripción; si no hay precios, deja 0 para que el responsable los ponga. "agency" es la empresa que pide la cotización; si es una agencia que cotiza para su cliente, el cliente va en "endClient".`
     : 'Convierte la descripción en una propuesta comercial estructurada.';
+  const rates = getRates();
   const { data } = await completeJson<{ name?: unknown; data?: unknown }>({
     profile: 'propuestas',
     purpose: 'plantilla',
     files: opts.files,
     system: `Eres el asistente comercial de DeerSystems, una agencia colombiana de desarrollo de software, automatización e IA.
-${source} Escribe en español neutro y claro, sin inventar valores: usa solo los precios que te den (si no hay, deja 0).
+${source} Escribe en español neutro y claro.
+PRECIOS (como el Cotizador 2026 de DeerSystems):
+1. Si el correo o las indicaciones dan un precio para algo, usa ese precio.
+2. El desarrollo, la implementación y los ajustes (pago único) se cotizan por horas: estima las horas realistas de cada ítem (en "hours", múltiplos de 0,5) y el precio es horas × tarifa: ${rates.cop.toLocaleString('es-CO')} COP por hora o ${rates.usd} USD por hora, según la moneda.
+3. Lo recurrente (servidor, hosting, IA por uso, soporte, mantenimiento) usa el precio del catálogo de abajo si hay uno equivalente en la misma moneda de la propuesta (no conviertas entre COP y USD); si no, deja 0 para que el responsable lo ponga.
+4. Nunca escribas la tarifa por hora ni las horas en los textos que ve el cliente (title, intro, description, details, terms).${catalog()}
 Devuelve SOLO JSON con esta forma:
-{"name": "nombre corto de la plantilla", "data": {"title": "título que ve el cliente", "agency": "a quién va dirigida (empresa o agencia)", "endClient": "cliente final si es una agencia, si no vacío", "intro": "2 a 4 frases: qué se propone y para qué", "currency": "COP" o "USD", "items": [{"name": "...", "description": "...", "price": número entero sin puntos, "billing": "unico" | "mensual" | "anual" | "hora", "optional": true si es un adicional, "details": ["qué incluye", "..."], "annual": true solo si es mensual y se permite pagarlo por año}], "includes": [], "terms": ["condiciones: pagos, qué es opcional, qué no incluye"], "validityDays": 30, "timeline": "plazo de implementación si lo dan, p. ej. Máximo 1 mes desde la aprobación; si no, vacío"}}`,
+{"name": "nombre corto de la plantilla", "data": {"title": "título que ve el cliente", "agency": "a quién va dirigida (empresa o agencia)", "endClient": "cliente final si es una agencia, si no vacío", "intro": "2 a 4 frases: qué se propone y para qué", "currency": "COP" o "USD", "items": [{"name": "...", "description": "...", "price": número entero sin puntos, "billing": "unico" | "mensual" | "anual" | "hora", "optional": true si es un adicional, "hours": horas estimadas si es desarrollo de pago único (si no, 0), "details": ["qué incluye", "..."], "annual": true solo si es mensual y se permite pagarlo por año}], "includes": [], "terms": ["condiciones: pagos, qué es opcional, qué no incluye"], "validityDays": 30, "timeline": "plazo de implementación si lo dan, p. ej. Máximo 1 mes desde la aprobación; si no, vacío"}}`,
     prompt: brief.slice(0, opts.fromEmail ? 60_000 : 6000),
     maxOutputTokens: 6000,
   });
-  return { name: str(data.name, 160) || 'Propuesta personalizada', data: cleanData(data.data) };
+  const d = cleanData(data.data);
+  // Los ítems de pago único con horas y sin precio salen de horas × tarifa (la IA a veces no hace la cuenta).
+  const rate = rateFor(d.currency, rates);
+  d.items = d.items.map((i) => (i.hours && !i.price && i.billing === 'unico' ? { ...i, price: Math.round(i.hours * rate) } : i.billing === 'hora' && !i.price ? { ...i, price: rate } : i));
+  return { name: str(data.name, 160) || 'Propuesta personalizada', data: d };
+}
+
+/** Los precios ya definidos en tus plantillas (servidor, IA, soporte…), para que la IA los use como referencia. */
+function catalog(): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of sqlite.prepare('SELECT data FROM proposal_templates ORDER BY uses DESC, id').all() as { data: string }[]) {
+    const d = parse(r.data);
+    for (const i of d.items) {
+      const key = `${i.name.toLowerCase()}|${i.billing}|${d.currency}`;
+      if (!i.price || seen.has(key) || out.length >= 60) continue;
+      seen.add(key);
+      out.push(`- ${i.name}: ${i.price.toLocaleString('es-CO')} ${d.currency} (${i.billing === 'unico' ? 'pago único' : `por ${i.billing === 'hora' ? 'hora' : i.billing === 'mensual' ? 'mes' : 'año'}`})`);
+    }
+  }
+  return out.length ? `\nCATÁLOGO DE PRECIOS DE DEERSYSTEMS (de sus plantillas):\n${out.join('\n')}` : '';
 }
 
 export async function handleTemplates(
@@ -894,6 +934,19 @@ export async function handleTemplates(
 
     // Vista previa: el HTML tal como lo verá el cliente (con lo que hay en pantalla, guardado o no).
     // El diseño de las propuestas (plantilla del cotizador): ver cuál se usa, subir una versión nueva o volver a la original.
+    // Tarifa por hora con la que se cotiza el desarrollo (como meta.tarifa del Cotizador 2026).
+    case 'GET proposal-templates/rates':
+      json(res, 200, getRates());
+      return true;
+    case 'PUT proposal-templates/rates': {
+      const body = await readJson(req);
+      const n = (v: unknown, fallback: number, max: number) => (Number(v) > 0 ? Math.min(max, Math.round(Number(v) * 100) / 100) : fallback);
+      const cur = getRates();
+      const next: Rates = { cop: Math.round(n(body.cop, cur.cop, 10_000_000)), usd: n(body.usd, cur.usd, 10_000) };
+      db.setSetting('proposal_rates', next);
+      json(res, 200, next);
+      return true;
+    }
     case 'GET proposal-templates/design':
       json(res, 200, designInfo());
       return true;

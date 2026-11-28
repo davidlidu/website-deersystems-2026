@@ -9681,3 +9681,28 @@ ul.scope-history__reason {
   border-color: var(--naranja);
   margin-bottom: 16px;
 }
+
+.tpl-item__hours {
+  width: 92px;
+  flex: 0 0 auto;
+}
+
+.tpl-item__hours input {
+  min-width: 0;
+}
+
+.tpl-rates__field {
+  width: 190px;
+}
+
+.tpl-rates__field input {
+  min-width: 0;
+}
+
+.input__suffix {
+  padding-right: 12px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--mute);
+  white-space: nowrap;
+}
