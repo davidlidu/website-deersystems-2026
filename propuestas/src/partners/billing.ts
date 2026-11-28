@@ -897,6 +897,7 @@ export function projectPlan(clientId: number, v: Viewer) {
   let total = 0;
   let paid = 0;
   let usdWithoutTrm = 0;
+  let usdPaidWithoutTrm = 0;
   const upcoming: { label: string; projectName: string; dueDate: string | null; amount: number; currency: string; amountCop: number | null }[] = [];
   for (const p of projects) {
     const trm = projectTrm(p.id)?.trm ?? null;
@@ -911,7 +912,8 @@ export function projectPlan(clientId: number, v: Viewer) {
     for (const r of rows) {
       const cop = r.currency === 'USD' ? (r.paid && r.amount_cop ? r.amount_cop : trm ? r.amount * trm : null) : r.amount;
       if (cop === null) {
-        if (!r.paid) {
+        if (r.paid) usdPaidWithoutTrm += r.amount;
+        else {
           usdWithoutTrm += r.amount;
           upcoming.push({ label: r.label, projectName: p.name, dueDate: r.due_date, amount: r.amount, currency: r.currency, amountCop: null });
         }
@@ -923,7 +925,7 @@ export function projectPlan(clientId: number, v: Viewer) {
     }
   }
   upcoming.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
-  return { total: round2(total), paid: round2(paid), pending: round2(total - paid), usdWithoutTrm: round2(usdWithoutTrm), upcoming: upcoming.slice(0, 8) };
+  return { total: round2(total), paid: round2(paid), pending: round2(total - paid), usdWithoutTrm: round2(usdWithoutTrm), usdPaidWithoutTrm: round2(usdPaidWithoutTrm), upcoming: upcoming.slice(0, 8) };
 }
 
 // ───────── Perfil del emisor (lo que va en la cuenta de cobro) ─────────
