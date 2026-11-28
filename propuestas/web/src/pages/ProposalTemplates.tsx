@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { QuoteRequest, RequestDraft } from './QuoteRequests';
+
+/** La solicitud del correo para la que se está creando la propuesta (si la hay). */
+const RequestCtx = createContext<QuoteRequest | null>(null);
 import { api, ApiError, useApi } from '../lib';
 import { Empty, ErrorBox, Loading, MoneyInput, useAction, useToast } from '../ui';
 import type { ProposalRow } from './Proposals';
@@ -93,9 +97,53 @@ function totalsLine(t: Pick<Template, 'totals'>, c: TemplateData['currency']) {
 
 type Editing = { id: number | null; name: string; category: Category; data: TemplateData };
 
-export function ProposalTemplates({ onPublished }: { onPublished: (p: ProposalRow, send: boolean) => void }) {
+export function ProposalTemplates({
+  onPublished,
+  request = null,
+  draft = null,
+  onCancelRequest,
+}: {
+  onPublished: (p: ProposalRow, send: boolean) => void;
+  request?: QuoteRequest | null;
+  draft?: RequestDraft | null;
+  onCancelRequest?: () => void;
+}) {
+  return (
+    <RequestCtx.Provider value={request}>
+      {request && <RequestBanner request={request} draft={draft} onCancel={onCancelRequest} />}
+      <TemplatesBody onPublished={onPublished} draft={draft} />
+    </RequestCtx.Provider>
+  );
+}
+
+function RequestBanner({ request, draft, onCancel }: { request: QuoteRequest; draft: RequestDraft | null; onCancel?: () => void }) {
+  const skipped = draft?.attachments?.skipped ?? [];
+  return (
+    <div className="push-card qreq-banner">
+      <div>
+        <strong>Propuesta para la solicitud de {request.company || request.fromName || request.fromEmail}</strong>
+        <p className="hint">
+          «{request.subject}» ·{' '}
+          {draft
+            ? `La IA la armó con el correo${draft.attachments?.read.length ? ` y ${draft.attachments.read.length} adjunto(s): ${draft.attachments.read.join(', ')}` : ''}. Revisa los valores, guárdala y publícala.`
+            : 'Elige una plantilla y usa «Usar»: al publicarla podrás responder el correo con ella.'}
+          {skipped.length > 0 && ` No se pudieron leer: ${skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.`}
+        </p>
+      </div>
+      {onCancel && (
+        <button className="btn btn--outline btn--sm" onClick={onCancel}>
+          Volver a la solicitud
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TemplatesBody({ onPublished, draft }: { onPublished: (p: ProposalRow, send: boolean) => void; draft: RequestDraft | null }) {
   const { data, error, loading, reload, setData } = useApi<Template[]>('proposal-templates');
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(
+    draft ? { id: null, name: draft.name, category: 'personalizada', data: { ...draft.data, items: draft.data.items.length ? draft.data.items : [emptyItem()] } } : null,
+  );
   const [ai, setAi] = useState(false);
   const [using, setUsing] = useState<{ id: number; name: string; data: TemplateData } | null>(null);
   const [previewing, setPreviewing] = useState<{ id: number; html: string } | null>(null);
@@ -560,9 +608,16 @@ function PublishDialog({
   onPublished: (p: ProposalRow, send: boolean) => void;
 }) {
   const clients = useApi<ClientOption[]>('clients');
-  const [agency, setAgency] = useState(template.data.agency);
+  const request = useContext(RequestCtx);
+  // Para una solicitud del correo: preparada para la empresa que la pidió (si la plantilla no dice para quién es).
+  const [agency, setAgency] = useState(template.data.agency || request?.company || request?.fromName || '');
   const [endClient, setEndClient] = useState(template.data.endClient);
   const [clientId, setClientId] = useState('');
+  // Si quien escribió ya es cliente, se asigna a ese cliente.
+  useEffect(() => {
+    const c = request?.knownClient && clients.data?.find((x) => x.name === request.knownClient);
+    if (c) setClientId((v) => v || String(c.id));
+  }, [clients.data, request]);
   const [slug, setSlug] = useState('');
   const [done, setDone] = useState<ProposalRow | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -580,7 +635,7 @@ function PublishDialog({
         </p>
         <div className="actions actions--tight">
           <button className="btn btn--primary btn--sm" onClick={() => onPublished(done, true)}>
-            Enviar por correo
+            {request ? 'Responder el correo con esta propuesta' : 'Enviar por correo'}
           </button>
           <button
             className="btn btn--outline btn--sm"
@@ -640,7 +695,7 @@ function PublishDialog({
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const body = { data, clientId: Number(clientId) || null, slug: slug || defaultSlug(data) };
+              const body = { data, clientId: Number(clientId) || null, slug: slug || defaultSlug(data), requestId: request?.id ?? null };
               try {
                 setDone(await api<ProposalRow>('POST', `proposal-templates/${template.id}/publish`, body));
               } catch (err) {

@@ -151,6 +151,14 @@ interface Request {
   prompt: string;
   json?: boolean;
   maxOutputTokens?: number;
+  /** Archivos que el modelo lee directamente (PDF e imágenes), p. ej. los adjuntos de un correo. */
+  files?: AiFile[];
+}
+
+export interface AiFile {
+  name: string;
+  mimeType: string;
+  data: Buffer;
 }
 
 async function callGemini(target: Target, key: string, req: Request, s: Stored, _privateOnly: boolean): Promise<Omit<Completion, 'latencyMs'>> {
@@ -160,7 +168,7 @@ async function callGemini(target: Target, key: string, req: Request, s: Stored, 
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: req.system }] },
-      contents: [{ role: 'user', parts: [{ text: req.prompt }] }],
+      contents: [{ role: 'user', parts: [{ text: req.prompt }, ...(req.files ?? []).map((f) => ({ inlineData: { mimeType: f.mimeType, data: f.data.toString('base64') } }))] }],
       generationConfig: {
         temperature: 0.2,
         maxOutputTokens: req.maxOutputTokens ?? 16384,
@@ -200,7 +208,19 @@ async function callOpenRouter(target: Target, key: string, req: Request, _s: Sto
       model: target.model,
       messages: [
         { role: 'system', content: req.system },
-        { role: 'user', content: req.prompt },
+        {
+          role: 'user',
+          content: req.files?.length
+            ? [
+                { type: 'text', text: req.prompt },
+                ...req.files.map((f) =>
+                  f.mimeType.startsWith('image/')
+                    ? { type: 'image_url', image_url: { url: `data:${f.mimeType};base64,${f.data.toString('base64')}` } }
+                    : { type: 'file', file: { filename: f.name, file_data: `data:${f.mimeType};base64,${f.data.toString('base64')}` } },
+                ),
+              ]
+            : req.prompt,
+        },
       ],
       temperature: 0.2,
       max_tokens: req.maxOutputTokens ?? 16384,

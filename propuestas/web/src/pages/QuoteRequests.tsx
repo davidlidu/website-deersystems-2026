@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, formatDateTime, navigate, timeAgo, useApi, useLocation } from '../lib';
+import { api, formatDateTime, timeAgo, useApi, useLocation } from '../lib';
 import { Empty, ErrorBox, Loading, useAction, useToast } from '../ui';
 import type { ProposalRow } from './Proposals';
+import type { TemplateData } from './ProposalTemplates';
 import { SendProposalsDialog, type ReplyTo } from './ProposalSend';
 
 /**
@@ -9,7 +10,7 @@ import { SendProposalsDialog, type ReplyTo } from './ProposalSend';
  * las que piden una propuesta. Desde aquí respondes con la propuesta en el mismo hilo del correo.
  */
 
-interface Request {
+export interface QuoteRequest {
   id: number;
   fromEmail: string;
   fromName: string;
@@ -26,7 +27,17 @@ interface Request {
   repliedAt: string | null;
   gmailUrl: string;
   knownClient: string | null;
+  attachments: { name: string; mimeType: string; size: number }[];
   body?: string;
+}
+
+type Request = QuoteRequest;
+
+/** Borrador que arma la IA a partir del correo (y qué adjuntos pudo leer). */
+export interface RequestDraft {
+  name: string;
+  data: TemplateData;
+  attachments?: { read: string[]; skipped: { name: string; reason: string }[] };
 }
 
 interface Data {
@@ -36,13 +47,23 @@ interface Data {
 
 const STATUS: Record<Request['status'], string> = { nueva: 'Nueva', en_proceso: 'En proceso', respondida: 'Respondida', descartada: 'Descartada' };
 
-export function QuoteRequests({ proposals, onReplied }: { proposals: ProposalRow[]; onReplied: () => void }) {
+export function QuoteRequests({
+  proposals,
+  onReplied,
+  onCreate,
+}: {
+  proposals: ProposalRow[];
+  onReplied: () => void;
+  /** Crear la propuesta para la solicitud: con un borrador de la IA o eligiendo una plantilla (draft = null). */
+  onCreate: (r: QuoteRequest, draft: RequestDraft | null) => void;
+}) {
   const { data, error, loading, reload, setData } = useApi<Data>('quote-requests');
   const { query } = useLocation();
   const [open, setOpen] = useState<number | null>(Number(query.get('solicitud')) || null);
   const [body, setBody] = useState<Record<number, string>>({});
   const [filter, setFilter] = useState<'abiertas' | 'todas'>('abiertas');
   const [choosing, setChoosing] = useState<Request | null>(null);
+  const [creating, setCreating] = useState<Request | null>(null);
   const [replying, setReplying] = useState<{ r: Request; proposals: ProposalRow[] } | null>(null);
   const { busy, run } = useAction();
   const toast = useToast();
@@ -148,6 +169,11 @@ export function QuoteRequests({ proposals, onReplied }: { proposals: ProposalRow
                       {open !== r.id && r.requirements.length > 4 && <li className="hint">+ {r.requirements.length - 4} más</li>}
                     </ul>
                   )}
+                  {r.attachments.length > 0 && (
+                    <div className="qreq__files">
+                      📎 {r.attachments.map((a) => a.name).join(' · ')}
+                    </div>
+                  )}
                   <div className="item__meta">
                     <span>«{r.subject}»</span>
                     <span>{formatDateTime(r.receivedAt)}</span>
@@ -164,8 +190,8 @@ export function QuoteRequests({ proposals, onReplied }: { proposals: ProposalRow
                   <button className="btn btn--outline btn--sm" onClick={() => setOpen(open === r.id ? null : r.id)}>
                     {open === r.id ? 'Ocultar correo' : 'Ver correo'}
                   </button>
-                  <button className="btn btn--outline btn--sm" onClick={() => navigate('/propuestas?tab=plantillas')}>
-                    Crear propuesta
+                  <button className="btn btn--outline btn--sm" onClick={() => setCreating(r)}>
+                    ✨ Crear propuesta
                   </button>
                   <a className="btn btn--outline btn--sm" href={r.gmailUrl} target="_blank" rel="noopener">
                     Abrir en Gmail
@@ -206,6 +232,17 @@ export function QuoteRequests({ proposals, onReplied }: { proposals: ProposalRow
         )}
       </section>
 
+      {creating && (
+        <CreateProposal
+          request={creating}
+          onClose={() => setCreating(null)}
+          onDone={(draft) => {
+            const r = creating;
+            setCreating(null);
+            onCreate(r, draft);
+          }}
+        />
+      )}
       {choosing && (
         <ChooseProposals
           request={choosing}
@@ -229,6 +266,80 @@ export function QuoteRequests({ proposals, onReplied }: { proposals: ProposalRow
         />
       )}
     </>
+  );
+}
+
+/**
+ * Crear la propuesta para una solicitud: la IA la arma con el correo completo y sus adjuntos (PDF, imágenes, Word,
+ * Excel, PowerPoint), o eliges una plantilla. En ambos casos la revisas antes de publicarla.
+ */
+function CreateProposal({ request, onClose, onDone }: { request: Request; onClose: () => void; onDone: (draft: RequestDraft | null) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [notes, setNotes] = useState('');
+  const { busy, run } = useAction();
+  useEffect(() => ref.current?.showModal(), []);
+  const files = request.attachments;
+  return (
+    <dialog ref={ref} className="modal" onClose={onClose} onClick={(e) => e.target === e.currentTarget && !busy && ref.current?.close()}>
+      <div className="modal__in">
+        <header className="modal__head">
+          <h2>Crear la propuesta para {request.company || request.fromName || request.fromEmail}</h2>
+          <button className="icon-btn" onClick={() => ref.current?.close()} aria-label="Cerrar" disabled={busy}>
+            ✕
+          </button>
+        </header>
+
+        <div className="qcreate">
+          <section className="qcreate__opt">
+            <strong>✨ Generarla con IA desde el correo</strong>
+            <p className="hint">
+              La IA lee el correo completo{files.length ? ' y sus adjuntos' : ''} y arma los ítems, lo que incluye cada uno, los opcionales y las
+              condiciones. Si el correo no trae precios, quedan en 0 para que los pongas.
+            </p>
+            {files.length > 0 && (
+              <ul className="qreq__reqs">
+                {files.map((a, i) => (
+                  <li key={i}>
+                    📎 {a.name} <span className="hint">({Math.max(1, Math.round(a.size / 1024))} KB)</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label className="field field--wide">
+              <span className="field__label">Indicaciones para la IA (opcional)</span>
+              <span className="input">
+                <textarea
+                  rows={3}
+                  value={notes}
+                  maxLength={4000}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ej.: setup $1.500.000 pago único, soporte $200.000 al mes opcional, entrega en 6 semanas. Cotiza en USD."
+                />
+              </span>
+            </label>
+            <button
+              className="btn btn--primary btn--sm"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  onDone(await api<RequestDraft>('POST', `quote-requests/${request.id}/draft`, { notes }));
+                })
+              }
+            >
+              {busy ? 'Leyendo el correo y armando la propuesta…' : 'Generar con IA'}
+            </button>
+          </section>
+
+          <section className="qcreate__opt">
+            <strong>Usar una plantilla</strong>
+            <p className="hint">Elige una de tus plantillas: se publica con sus valores y preparada para esta empresa.</p>
+            <button className="btn btn--outline btn--sm" disabled={busy} onClick={() => onDone(null)}>
+              Elegir plantilla
+            </button>
+          </section>
+        </div>
+      </div>
+    </dialog>
   );
 }
 

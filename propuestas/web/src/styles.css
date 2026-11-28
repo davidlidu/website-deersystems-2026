@@ -9651,3 +9651,33 @@ ul.scope-history__reason {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.qreq__files {
+  margin: 6px 0 2px;
+  font-size: 0.82rem;
+  color: var(--body);
+  overflow-wrap: anywhere;
+}
+
+.qcreate {
+  display: grid;
+  gap: 14px;
+}
+
+.qcreate__opt {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+}
+
+.qcreate__opt .field {
+  width: 100%;
+}
+
+.qreq-banner {
+  border-color: var(--naranja);
+  margin-bottom: 16px;
+}

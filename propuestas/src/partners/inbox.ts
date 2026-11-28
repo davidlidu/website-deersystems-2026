@@ -7,6 +7,8 @@ import type { Viewer } from './auth.ts';
 import { requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 import { notify } from './notify.ts';
+import { attachmentsForAi, type AttachmentInfo } from './attachments.ts';
+import { draftWithAi } from './templates.ts';
 
 /**
  * Solicitudes de cotización desde tu correo: cada 10 minutos se revisan los correos nuevos de la bandeja de Gmail
@@ -14,7 +16,8 @@ import { notify } from './notify.ts';
  * así, queda en Propuestas → Solicitudes con su resumen y te llega el aviso. Desde ahí respondes con la propuesta en el
  * mismo hilo de Gmail.
  *
- * Solo se manda a la IA (proveedores privados) el remitente, el asunto y el texto del correo, recortado.
+ * Para detectar las solicitudes solo se manda a la IA (proveedores privados) el remitente, el asunto y el texto del correo,
+ * recortado. Al crear la propuesta con IA se manda el correo completo con sus adjuntos.
  */
 
 sqlite.exec(`
@@ -43,6 +46,10 @@ sqlite.exec(`
   );
   CREATE INDEX IF NOT EXISTS quote_requests_quote ON quote_requests(is_quote, received_at);
 `);
+// Adjuntos del correo (nombre, tipo y tamaño; se descargan solo al crear la propuesta con IA).
+if (!(sqlite.prepare('PRAGMA table_info(quote_requests)').all() as { name: string }[]).some((c) => c.name === 'attachments')) {
+  sqlite.exec("ALTER TABLE quote_requests ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'");
+}
 
 export type RequestStatus = 'nueva' | 'en_proceso' | 'respondida' | 'descartada';
 
@@ -67,6 +74,7 @@ interface Row {
   proposal_ids: string;
   replied_at: string | null;
   ai: string | null;
+  attachments: string;
   created_at: string;
 }
 
@@ -157,8 +165,8 @@ export async function scan(): Promise<{ checked: number; found: number }> {
       const isQuote = v.isQuote === true;
       sqlite
         .prepare(
-          `INSERT OR IGNORE INTO quote_requests (gmail_id, thread_id, message_id, from_email, from_name, subject, received_at, snippet, body, is_quote, company, contact, service, summary, requirements, ai, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO quote_requests (gmail_id, thread_id, message_id, from_email, from_name, subject, received_at, snippet, body, is_quote, company, contact, service, summary, requirements, ai, attachments, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           m.id,
@@ -177,6 +185,7 @@ export async function scan(): Promise<{ checked: number; found: number }> {
           str(v.summary, 800),
           JSON.stringify((Array.isArray(v.requirements) ? v.requirements : []).map((x) => str(x, 300)).filter(Boolean).slice(0, 12)),
           ai ? JSON.stringify(ai) : null,
+          JSON.stringify(m.attachments.map(({ name, mimeType, size }) => ({ name, mimeType, size }))),
           now(),
         );
       if (isQuote) {
@@ -212,6 +221,46 @@ export function startInboxScanner(): void {
 }
 
 /** Tras responder con la propuesta desde Partners. */
+/** Una propuesta creada para la solicitud: queda enlazada y la solicitud pasa a «En proceso» (si estaba nueva). */
+export function linkProposal(id: number, proposalId: number): void {
+  const r = getRequest(id);
+  if (!r) return;
+  const ids = [...new Set([...parse<number[]>(r.proposal_ids, []), proposalId])];
+  sqlite.prepare('UPDATE quote_requests SET proposal_ids = ?, status = ? WHERE id = ?').run(JSON.stringify(ids), r.status === 'nueva' ? 'en_proceso' : r.status, id);
+}
+
+/**
+ * Borrador de propuesta con IA a partir de la solicitud: el correo completo (se vuelve a leer de Gmail para tener
+ * los adjuntos) más sus adjuntos: PDF e imágenes los lee el modelo; de Word, Excel y PowerPoint se saca el texto.
+ */
+async function draftFromRequest(r: Row, notes: string) {
+  let text = r.body;
+  let list: (AttachmentInfo & { attachmentId: string })[] = [];
+  if (canRead()) {
+    const m = await google.inboxMessage(r.gmail_id);
+    text = m.text || text;
+    list = m.attachments;
+    sqlite.prepare('UPDATE quote_requests SET attachments = ? WHERE id = ?').run(JSON.stringify(list.map(({ name, mimeType, size }) => ({ name, mimeType, size }))), r.id);
+  }
+  const att = await attachmentsForAi(list, (i) => google.inboxAttachment(r.gmail_id, list[i].attachmentId));
+  const brief = [
+    `De: ${r.from_name ? `${r.from_name} <${r.from_email}>` : r.from_email}`,
+    `Asunto: ${r.subject}`,
+    `Fecha: ${r.received_at.slice(0, 10)}`,
+    r.company ? `Empresa: ${r.company}` : '',
+    r.service ? `Servicio que piden: ${r.service}` : '',
+    notes ? `\nINDICACIONES DEL RESPONSABLE (valores, alcance, lo que se ofrece; tienen prioridad):\n${notes}` : '',
+    `\nCORREO:\n${text}`,
+    ...att.texts.map((t) => `\nADJUNTO «${t.name}»:\n${t.text}`),
+    att.files.length ? `\nAdjuntos que van como archivo: ${att.files.map((f) => f.name).join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const draft = await draftWithAi(brief, { files: att.files, fromEmail: true });
+  if (!draft.data.agency) draft.data.agency = r.company || r.from_name;
+  return { ...draft, attachments: { read: att.read, skipped: att.skipped } };
+}
+
 export function markReplied(id: number, proposalIds: number[]): void {
   const r = getRequest(id);
   if (!r) return;
@@ -237,6 +286,7 @@ function view(r: Row, full = false) {
     repliedAt: r.replied_at,
     gmailUrl: `https://mail.google.com/mail/u/0/#all/${r.thread_id}`,
     knownClient: db.getClientByEmail(r.from_email)?.name ?? db.getAccountByEmail(r.from_email)?.name ?? null,
+    attachments: parse<AttachmentInfo[]>(r.attachments, []),
     ...(full ? { body: r.body } : {}),
   };
 }
@@ -273,6 +323,18 @@ export async function handleInbox(route: string, id: number, req: IncomingMessag
       const status = ['nueva', 'en_proceso', 'respondida', 'descartada'].includes(String(body.status)) ? (body.status as RequestStatus) : r.status;
       sqlite.prepare('UPDATE quote_requests SET status = ? WHERE id = ?').run(status, r.id);
       json(res, 200, view(getRequest(r.id)!));
+      return true;
+    }
+    case 'POST quote-requests/:id/draft': {
+      const r = getRequest(id);
+      if (!r) throw new HttpError(404, 'La solicitud no existe.');
+      const body = await readJson(req);
+      try {
+        json(res, 200, await draftFromRequest(r, str(body.notes, 4000)));
+      } catch (err) {
+        if (err instanceof AiError) throw new HttpError(502, err.message);
+        throw err instanceof google.GoogleError ? new HttpError(502, err.message) : err;
+      }
       return true;
     }
     case 'POST quote-requests/scan': {

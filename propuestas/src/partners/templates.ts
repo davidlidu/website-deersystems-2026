@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AiError, completeJson } from '../ai.ts';
+import { AiError, completeJson, type AiFile } from '../ai.ts';
 import { DATA_DIR } from '../config.ts';
 import { db as sqlite, getProposal, getProposalBySlug, type Proposal } from '../db.ts';
 import { HttpError, json, readBody, readJson } from '../http.ts';
@@ -12,6 +12,7 @@ import { setProposalClient } from './approvals.ts';
 import type { Viewer } from './auth.ts';
 import { requireOwner, str } from './common.ts';
 import * as db from './db.ts';
+import { linkProposal } from './inbox.ts';
 
 /**
  * Plantillas de propuestas: propuestas prediseñadas (los planes para agencias y las que armas a la medida) guardadas
@@ -840,18 +841,25 @@ function save(id: number | null, body: Record<string, unknown>): Row {
   return get(Number(r.lastInsertRowid))!;
 }
 
-/** Borrador de plantilla con IA a partir de lo que describes (servicio, cliente, valores). */
-async function draftWithAi(brief: string): Promise<{ name: string; data: TemplateData }> {
+/**
+ * Borrador de plantilla con IA a partir de lo que describes (servicio, cliente, valores) o, desde una solicitud de
+ * cotización, del correo completo con sus adjuntos (`files`: PDF e imágenes que el modelo lee directamente).
+ */
+export async function draftWithAi(brief: string, opts: { files?: AiFile[]; fromEmail?: boolean } = {}): Promise<{ name: string; data: TemplateData }> {
   if (brief.length < 20) throw new HttpError(400, 'Describe un poco más la propuesta: servicio, cliente y valores.');
+  const source = opts.fromEmail
+    ? `Te paso una solicitud de cotización que llegó por correo (con el texto de sus adjuntos y, si los hay, los PDF o imágenes adjuntos). Arma la propuesta que responde a lo que piden: un ítem por cada entregable o módulo que pidan, con lo que incluye en "details". Usa los precios que aparezcan en el correo o en la descripción; si no hay precios, deja 0 para que el responsable los ponga. "agency" es la empresa que pide la cotización; si es una agencia que cotiza para su cliente, el cliente va en "endClient".`
+    : 'Convierte la descripción en una propuesta comercial estructurada.';
   const { data } = await completeJson<{ name?: unknown; data?: unknown }>({
     profile: 'propuestas',
     purpose: 'plantilla',
+    files: opts.files,
     system: `Eres el asistente comercial de DeerSystems, una agencia colombiana de desarrollo de software, automatización e IA.
-Convierte la descripción en una propuesta comercial estructurada, en español neutro y claro, sin inventar valores: usa solo los precios que te den (si no hay, deja 0).
+${source} Escribe en español neutro y claro, sin inventar valores: usa solo los precios que te den (si no hay, deja 0).
 Devuelve SOLO JSON con esta forma:
 {"name": "nombre corto de la plantilla", "data": {"title": "título que ve el cliente", "agency": "a quién va dirigida (empresa o agencia)", "endClient": "cliente final si es una agencia, si no vacío", "intro": "2 a 4 frases: qué se propone y para qué", "currency": "COP" o "USD", "items": [{"name": "...", "description": "...", "price": número entero sin puntos, "billing": "unico" | "mensual" | "anual" | "hora", "optional": true si es un adicional, "details": ["qué incluye", "..."], "annual": true solo si es mensual y se permite pagarlo por año}], "includes": [], "terms": ["condiciones: pagos, qué es opcional, qué no incluye"], "validityDays": 30, "timeline": "plazo de implementación si lo dan, p. ej. Máximo 1 mes desde la aprobación; si no, vacío"}}`,
-    prompt: brief.slice(0, 6000),
-    maxOutputTokens: 4000,
+    prompt: brief.slice(0, opts.fromEmail ? 60_000 : 6000),
+    maxOutputTokens: 6000,
   });
   return { name: str(data.name, 160) || 'Propuesta personalizada', data: cleanData(data.data) };
 }
@@ -944,6 +952,8 @@ export async function handleTemplates(
         : await proposals.publish(upload, { slug, title: str(body.title, 200) || [data.agency, data.endClient].filter(Boolean).join(' · ') || t.name, by: v.email });
       if (clientId) setProposalClient(created.id, clientId);
       sqlite.prepare('UPDATE proposal_templates SET uses = uses + 1 WHERE id = ?').run(id);
+      // Creada para una solicitud de cotización del correo: queda enlazada y la solicitud pasa a «En proceso».
+      if (Number(body.requestId)) linkProposal(Number(body.requestId), created.id);
       json(res, 201, proposalView(getProposal(created.id)!));
       return true;
     }
