@@ -52,11 +52,11 @@ export function ProjectCard({ p, showClient }: { p: ProjectSummary; showClient?:
 function MyAccount({ clientId }: { clientId: number }) {
   const { data } = useApi<Statement>(`clients/${clientId}/statement`);
   const plan = data?.plan;
-  const hasPlan = !!plan && plan.total > 0;
+  const hasPlan = !!plan && (plan.total > 0 || plan.usdWithoutTrm > 0 || (plan.usdPaidWithoutTrm ?? 0) > 0);
   if (!data || (!data.invoices.length && !data.receipts.length && !hasPlan)) return null;
   const { invoices, howToPay } = data;
   // Hay clientes a los que no se les emite cuenta de cobro: lo que deben sale del plan de pagos de sus proyectos.
-  const { byPlan, base, paid, balance } = accountSummary(data);
+  const { byPlan, base, paid, balance, usdWithoutTrm, usdPaid, usdTotal } = accountSummary(data);
   // Pagos o cuentas en dólares: se muestran también los datos de la cuenta en EE. UU.
   const hasUsd = !!plan?.upcoming.some((u) => u.currency === 'USD') || invoices.some((i) => i.currency === 'USD' && i.status !== 'anulada' && !i.paid);
   return (
@@ -68,15 +68,23 @@ function MyAccount({ clientId }: { clientId: number }) {
         <div className="kpi card">
           <small>{byPlan ? 'Valor de tus proyectos' : 'Facturado'}</small>
           <strong>{formatMoney(base)}</strong>
+          {usdTotal > 0 && <small>+ {formatMoney(usdTotal, 'USD')}</small>}
         </div>
         <div className="kpi card">
           <small>Pagado</small>
           <strong>{formatMoney(paid)}</strong>
+          {usdPaid > 0 && <small>+ {formatMoney(usdPaid, 'USD')}</small>}
         </div>
         <div className="kpi card">
           <small>{balance < 0 ? 'Saldo a tu favor' : 'Por pagar'}</small>
-          <strong>{formatMoney(Math.abs(balance))}</strong>
-          {byPlan && plan!.usdWithoutTrm > 0 && <small>+ {formatMoney(plan!.usdWithoutTrm, 'USD')} por convertir</small>}
+          {balance === 0 && usdWithoutTrm > 0 ? (
+            <strong>{formatMoney(usdWithoutTrm, 'USD')}</strong>
+          ) : (
+            <>
+              <strong>{formatMoney(Math.abs(balance))}</strong>
+              {usdWithoutTrm > 0 && <small>+ {formatMoney(usdWithoutTrm, 'USD')}</small>}
+            </>
+          )}
         </div>
       </div>
       {byPlan && plan!.upcoming.length > 0 && (
@@ -116,7 +124,7 @@ function MyAccount({ clientId }: { clientId: number }) {
           ))}
         </div>
       )}
-      {howToPay && (howToPay.bankInfo || howToPay.qr || (hasUsd && howToPay.bankInfoUsd)) && balance > 0 && (
+      {howToPay && (howToPay.bankInfo || howToPay.qr || (hasUsd && howToPay.bankInfoUsd)) && (balance > 0 || usdWithoutTrm > 0) && (
         <section className="card how-to-pay" style={{ marginTop: 12 }}>
           <div>
             <h3 className="subhead">Cómo pagar</h3>

@@ -194,19 +194,30 @@ function ClientStatement({ clientId }: { clientId: number }) {
         <div className="kpi card">
           <small>{acc.byPlan ? 'Valor de sus proyectos' : 'Facturado'}</small>
           <strong>{formatMoney(acc.base)}</strong>
+          {acc.usdTotal > 0 && <span className="hint">+ {formatMoney(acc.usdTotal, 'USD')} en dólares sin TRM.</span>}
           {acc.byPlan && <span className="hint">Según el plan de pagos (facturado: {formatMoney(s.totals.invoiced)}).</span>}
         </div>
         <div className="kpi card">
           <small>Abonado</small>
           <strong>{formatMoney(acc.paid)}</strong>
+          {acc.usdPaid > 0 && <span className="hint">+ {formatMoney(acc.usdPaid, 'USD')} en dólares.</span>}
           {(s.totals.catchUp ?? 0) > 0 && (
             <span className="hint">No incluye {formatMoney(s.totals.catchUp!)} de «Poner al día»: solo marcan cuentas como pagadas.</span>
           )}
         </div>
         <div className="kpi card">
           <small>{acc.balance < 0 ? 'Saldo a favor del cliente' : 'Saldo pendiente'}</small>
-          <strong>{formatMoney(Math.abs(acc.balance))}</strong>
-          {acc.usdWithoutTrm > 0 && <span className="hint">+ {formatMoney(acc.usdWithoutTrm, 'USD')} sin TRM (fíjala en Pagos del proyecto).</span>}
+          {acc.balance === 0 && acc.usdWithoutTrm > 0 ? (
+            <>
+              <strong>{formatMoney(acc.usdWithoutTrm, 'USD')}</strong>
+              <span className="hint">En dólares. Para verlo en pesos, fija la TRM en Pagos del proyecto.</span>
+            </>
+          ) : (
+            <>
+              <strong>{formatMoney(Math.abs(acc.balance))}</strong>
+              {acc.usdWithoutTrm > 0 && <span className="hint">+ {formatMoney(acc.usdWithoutTrm, 'USD')} sin TRM (fíjala en Pagos del proyecto).</span>}
+            </>
+          )}
         </div>
       </div>
       {acc.byPlan && s.plan!.upcoming.length > 0 && (

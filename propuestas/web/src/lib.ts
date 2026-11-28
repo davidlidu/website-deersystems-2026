@@ -679,6 +679,8 @@ export interface Statement {
     paid: number;
     pending: number;
     usdWithoutTrm: number;
+    /** Pagos en USD ya pagados sin valor en pesos ni TRM. */
+    usdPaidWithoutTrm?: number;
     upcoming: { label: string; projectName: string; dueDate: string | null; amount: number; currency: Currency; amountCop: number | null }[];
   };
   howToPay?: { name: string; docType: string; docNumber: string; bankInfo: string; bankInfoUsd?: string; qr: string | null };
@@ -690,10 +692,13 @@ export interface Statement {
  */
 export function accountSummary(s: Statement) {
   const plan = s.plan;
-  const byPlan = !!plan && plan.total > 0 && plan.total >= s.totals.invoiced;
+  const byPlan = !!plan && (plan.total > 0 || plan.usdWithoutTrm > 0 || (plan.usdPaidWithoutTrm ?? 0) > 0) && plan.total >= s.totals.invoiced;
   const base = byPlan ? plan!.total : s.totals.invoiced;
   const paid = byPlan ? Math.max(s.totals.paid, plan!.paid) : s.totals.paid;
-  return { byPlan, base, paid, balance: Math.round((base - paid) * 100) / 100, usdWithoutTrm: byPlan ? plan!.usdWithoutTrm : 0 };
+  // Lo que está en dólares sin TRM no se puede sumar a los pesos: va aparte (si todo lo pendiente es en USD, se muestra en USD).
+  const usdWithoutTrm = plan?.usdWithoutTrm ?? 0;
+  const usdPaid = plan?.usdPaidWithoutTrm ?? 0;
+  return { byPlan, base, paid, balance: Math.round((base - paid) * 100) / 100, usdWithoutTrm, usdPaid, usdTotal: Math.round((usdWithoutTrm + usdPaid) * 100) / 100 };
 }
 
 /** Como en SmartBilling: "$ 2.500.000" en COP y "US$ 1.500,00" en USD. */
