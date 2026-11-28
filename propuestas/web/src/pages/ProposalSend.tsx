@@ -17,9 +17,9 @@ interface Item {
   active: boolean;
 }
 
-const defaultMessage = (many: boolean) =>
+const defaultMessage = (many: boolean, reply = false) =>
   [
-    `Gracias por tu tiempo y por contarnos lo que necesitas. Con base en lo que hablamos, preparamos ${
+    `${reply ? 'Gracias por escribirnos y por contarnos lo que necesitas. Con base en tu solicitud, preparamos' : 'Gracias por tu tiempo y por contarnos lo que necesitas. Con base en lo que hablamos, preparamos'} ${
       many ? 'estas propuestas para tu empresa: cada una es una opción para que elijas la que mejor se ajuste a tu momento y presupuesto' : 'esta propuesta para tu empresa'
     }.`,
     `En ${many ? 'cada una' : 'ella'} encuentras el alcance, los tiempos y la inversión. Si te sirve, la revisamos juntos en una llamada corta.`,
@@ -47,7 +47,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   const [subject, setSubject] = useState(
     reply ? (/^re:/i.test(reply.subject) ? reply.subject : `Re: ${reply.subject}`) : many ? `${proposals.length} propuestas de DeerSystems para tu empresa` : `Tu propuesta: ${proposals[0].title || proposals[0].slug}`,
   );
-  const [message, setMessage] = useState(defaultMessage(many));
+  const [message, setMessage] = useState(defaultMessage(many, !!reply));
   const [items, setItems] = useState<Item[]>(proposals.map((p) => ({ id: p.id, title: p.title || p.slug, note: '', active: p.active })));
   const [preview, setPreview] = useState<string | null>(null);
   const { busy, run } = useAction();

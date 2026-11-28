@@ -253,6 +253,15 @@ export interface InboxMessage {
   snippet: string;
   text: string;
   labels: string[];
+  /** Adjuntos del correo (sin descargar: se bajan con inboxAttachment). */
+  attachments: InboxAttachment[];
+}
+
+export interface InboxAttachment {
+  name: string;
+  mimeType: string;
+  size: number;
+  attachmentId: string;
 }
 
 /** Ids de correos de la bandeja que cumplen la búsqueda de Gmail (los más recientes primero). */
@@ -266,7 +275,8 @@ export async function inboxIds(q: string, max = 25): Promise<string[]> {
 
 interface Part {
   mimeType?: string;
-  body?: { data?: string };
+  filename?: string;
+  body?: { data?: string; attachmentId?: string; size?: number };
   parts?: Part[];
   headers?: { name: string; value: string }[];
 }
@@ -295,8 +305,13 @@ export async function inboxMessage(id: string): Promise<InboxMessage> {
   const headers = new Map((m.payload?.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]));
   let plain = '';
   let html = '';
+  const attachments: InboxAttachment[] = [];
   const walk = (p?: Part) => {
     if (!p) return;
+    if (p.filename && p.body?.attachmentId) {
+      attachments.push({ name: p.filename, mimeType: p.mimeType ?? 'application/octet-stream', size: p.body.size ?? 0, attachmentId: p.body.attachmentId });
+      return;
+    }
     if (p.mimeType === 'text/plain' && p.body?.data && !plain) plain = decodeB64(p.body.data);
     else if (p.mimeType === 'text/html' && p.body?.data && !html) html = decodeB64(p.body.data);
     for (const c of p.parts ?? []) walk(c);
@@ -317,7 +332,19 @@ export async function inboxMessage(id: string): Promise<InboxMessage> {
     snippet: m.snippet ?? '',
     text: (plain || htmlToText(html)).trim().slice(0, 40_000),
     labels: m.labelIds ?? [],
+    attachments,
   };
+}
+
+/** Descarga un adjunto de un correo. */
+export async function inboxAttachment(messageId: string, attachmentId: string): Promise<Buffer> {
+  const r = await gfetch(
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    { headers: { Authorization: `Bearer ${await accessToken()}` } },
+  );
+  const data = (await r.json().catch(() => ({}))) as { data?: string; error?: { message?: string } };
+  if (!r.ok || !data.data) throw new GoogleError(`Gmail ${r.status}: ${data.error?.message ?? 'no se pudo bajar el adjunto'}.`);
+  return Buffer.from(data.data.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 }
 
 // ───────── Drive ─────────

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { api, ApiError, formatDateTime, formatSize, navigate, timeAgo, useApi, useLocation } from '../lib';
 import { Empty, ErrorBox, Link, Loading, PageHead, useAction, useToast } from '../ui';
-import { SendProposalsDialog } from './ProposalSend';
+import { SendProposalsDialog, type ReplyTo } from './ProposalSend';
 import { ProposalTemplates } from './ProposalTemplates';
-import { QuoteRequests } from './QuoteRequests';
+import { QuoteRequests, type QuoteRequest, type RequestDraft } from './QuoteRequests';
 
 export interface ProposalRow {
   id: number;
@@ -358,6 +358,9 @@ export function ProposalsPage() {
   const [over, setOver] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
   const [sending, setSending] = useState<ProposalRow[] | null>(null);
+  // Propuesta que se crea para una solicitud del correo (con el borrador de la IA, o eligiendo plantilla).
+  const [forRequest, setForRequest] = useState<{ request: QuoteRequest; draft: RequestDraft | null } | null>(null);
+  const [replyTo, setReplyTo] = useState<ReplyTo | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const { busy, run } = useAction();
   const toast = useToast();
@@ -433,11 +436,36 @@ export function ProposalsPage() {
       </div>
 
       {tab === 'solicitudes' ? (
-        <QuoteRequests proposals={list} onReplied={reload} />
+        <QuoteRequests
+          proposals={list}
+          onReplied={reload}
+          onCreate={(request, draft) => {
+            setForRequest({ request, draft });
+            navigate('/propuestas?tab=plantillas');
+          }}
+        />
       ) : tab === 'plantillas' ? (
         <ProposalTemplates
+          key={forRequest ? `req-${forRequest.request.id}-${forRequest.draft ? 'ia' : 'tpl'}` : 'tpl'}
+          request={forRequest?.request ?? null}
+          draft={forRequest?.draft ?? null}
+          onCancelRequest={() => {
+            setForRequest(null);
+            navigate('/propuestas?tab=solicitudes');
+          }}
           onPublished={(p, send) => {
             setData([p, ...list.filter((x) => x.id !== p.id)]);
+            const r = forRequest?.request;
+            if (r) {
+              // Creada para una solicitud: se responde en el mismo hilo del correo.
+              setForRequest(null);
+              navigate('/propuestas?tab=solicitudes');
+              if (send) {
+                setReplyTo({ requestId: r.id, to: r.fromEmail, name: r.contact || r.fromName, subject: r.subject });
+                setSending([p]);
+              }
+              return;
+            }
             if (send) {
               navigate('/propuestas');
               setSending([p]);
@@ -559,11 +587,15 @@ export function ProposalsPage() {
       {sending && (
         <SendProposalsDialog
           proposals={sending}
+          reply={replyTo ?? undefined}
           onSent={() => {
             setPicked([]);
             reload();
           }}
-          onClose={() => setSending(null)}
+          onClose={() => {
+            setSending(null);
+            setReplyTo(null);
+          }}
         />
       )}
     </>

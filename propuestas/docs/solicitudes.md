@@ -13,6 +13,26 @@ Partners revisa tu bandeja de Gmail y la IA marca los correos en los que alguien
 
 Los correos que la IA marca como «no es cotización» se borran a los 30 días. Solo se guardan para no volver a revisarlos.
 
+## Crear la propuesta desde la solicitud
+
+En la solicitud, **✨ Crear propuesta** ofrece dos caminos:
+
+- **Generarla con IA desde el correo.** Partners vuelve a leer el correo de Gmail con sus adjuntos y se lo pasa completo a la IA (perfil `propuestas`). La IA arma el título, los ítems con lo que incluye cada uno, los opcionales, las condiciones y el plazo. Usa los precios que trae el correo o los que escribas en **Indicaciones para la IA**; si no hay precios, deja 0. Se abre el editor para que revises, guardes y publiques.
+- **Usar una plantilla.** Vas a Plantillas con la solicitud arriba: al usar una plantilla, «Preparada para» viene con la empresa que la pidió y, si quien escribió ya es cliente, queda asignada a ese cliente.
+
+Al publicarla, la propuesta queda enlazada a la solicitud (pasa a *En proceso*) y el botón **Responder el correo con esta propuesta** abre la respuesta en el mismo hilo.
+
+### Adjuntos
+
+| Tipo | Cómo lo lee la IA |
+|---|---|
+| PDF, PNG, JPG, WebP, GIF | Va el archivo tal cual (el modelo lo lee; las imágenes de menos de 15 KB, como logos de la firma, se omiten) |
+| Word (.docx), Excel (.xlsx), PowerPoint (.pptx) | Partners saca el texto (Excel fila por fila) |
+| .txt, .csv, .md, .json, .html | Como texto |
+| .doc, .xls, .ppt antiguos y otros | No se leen; se avisa cuáles quedaron por fuera |
+
+Límites: 8 adjuntos, 10 MB cada uno y 18 MB entre PDF e imágenes. El modelo de IA tiene que aceptar archivos (Gemini sí): si el principal falla y el de respaldo es solo de texto, la IA puede no generar la propuesta.
+
 ## Estados
 
 | Estado | Significado |
@@ -37,8 +57,10 @@ Los correos que la IA marca como «no es cotización» se borran a los 30 días.
 | `GET /api/quote-requests` | Lista y estado de la bandeja (conectada, permiso, última revisión, último error) |
 | `GET /api/quote-requests/:id` | Una solicitud con el texto completo del correo |
 | `PATCH /api/quote-requests/:id` | `{status}` o `{notQuote: true}` |
+| `POST /api/quote-requests/:id/draft` | Borrador de propuesta con IA desde el correo y sus adjuntos (`{notes}`) |
 | `POST /api/quote-requests/scan` | Revisar ahora |
 | `PUT /api/inbox/settings` | `{enabled}` |
+| `POST /api/proposal-templates/:id/publish` con `requestId` | Publica y enlaza la propuesta a la solicitud |
 | `POST /api/proposals/send` con `requestId` | Responde la solicitud en su hilo y la marca como respondida |
 
 Datos: tabla `quote_requests` (en `src/partners/inbox.ts`).
