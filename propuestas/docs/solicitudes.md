@@ -17,10 +17,33 @@ Los correos que la IA marca como «no es cotización» se borran a los 30 días.
 
 En la solicitud, **✨ Crear propuesta** ofrece dos caminos:
 
-- **Generarla con IA desde el correo.** Partners vuelve a leer el correo de Gmail con sus adjuntos y se lo pasa completo a la IA (perfil `propuestas`). La IA arma el título, los ítems con lo que incluye cada uno, los opcionales, las condiciones y el plazo. Usa los precios que trae el correo o los que escribas en **Indicaciones para la IA**; si no hay precios, deja 0. Se abre el editor para que revises, guardes y publiques.
+- **Generarla con IA desde el correo.** Partners vuelve a leer el correo de Gmail con sus adjuntos y se lo pasa completo a la IA (perfil `propuestas`). La IA arma el título, los ítems con lo que incluye cada uno, los opcionales, las condiciones y el plazo. Pone los precios como se explica en *Precios*, abajo. Se abre el editor para que revises, guardes y publiques.
 - **Usar una plantilla.** Vas a Plantillas con la solicitud arriba: al usar una plantilla, «Preparada para» viene con la empresa que la pidió y, si quien escribió ya es cliente, queda asignada a ese cliente.
 
 Al publicarla, la propuesta queda enlazada a la solicitud (pasa a *En proceso*) y el botón **Responder el correo con esta propuesta** abre la respuesta en el mismo hilo.
+
+### Actividades, horas y cronograma
+
+Como en el Cotizador 2026, cada ítem de pago único lleva sus **actividades con horas y fase**. Si el correo o los adjuntos ya traen qué hacer y las horas, la IA los copia tal cual; si no, los estima. La propuesta publicada muestra:
+
+- **Detalle**: tabla Actividad · Fase · Horas, con el total de horas y el valor del ítem.
+- **Cronograma**: las fases (Semana 1, Semanas 2 a 3…) con las horas de cada una.
+
+Nunca muestra la tarifa por hora ni «costo por hora»: si la IA la escribe en algún texto, se quita. Tampoco cobra por hora: el total de horas va como pago único. En el editor puedes cambiar las actividades, sus horas y las fases; el valor se recalcula.
+
+### Costo de generarla
+
+Antes de generar con IA ves el **costo estimado** (modelo, tokens de entrada con los adjuntos y de salida) y lo apruebas con **Aprobar y generar**. Al terminar se muestra lo que costó de verdad. El modelo es el del perfil *Propuestas* en *Configuración → IA*; para usar Claude Sonnet 5.5 elige `anthropic/claude-sonnet-5.5` en OpenRouter (US$2 por millón de tokens de entrada y US$10 por millón de salida; una propuesta típica sale entre US$0,10 y US$0,25).
+
+### Precios
+
+Igual que en el Cotizador 2026, el desarrollo se cotiza por horas: **precio = horas × tarifa**. La tarifa se configura en *Propuestas → Plantillas → Tarifa por hora* (por defecto $50.000 COP y 20 USD por hora).
+
+1. Si el correo o tus indicaciones dan un precio, se usa ese.
+2. Los ítems de pago único (desarrollo, implementación, ajustes): la IA estima las horas y el precio sale de horas × tarifa en la moneda de la propuesta. En el editor ves las horas de cada ítem; al cambiarlas se recalcula el valor.
+3. Lo recurrente (servidor, IA por uso, soporte) toma el precio de tus plantillas si hay uno equivalente en la misma moneda; si no, queda en 0.
+
+El cliente nunca ve la tarifa ni las horas: solo los totales.
 
 ### Adjuntos
 

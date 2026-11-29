@@ -142,6 +142,8 @@ export interface Completion {
   fallbackReason?: string;
 }
 
+export type AiRequest = Request;
+
 interface Request {
   /** Qué configuración usar: la de propuestas o la de reuniones. */
   profile: Profile;
@@ -175,7 +177,7 @@ async function callGemini(target: Target, key: string, req: Request, s: Stored, 
         ...(req.json ? { responseMimeType: 'application/json' } : {}),
       },
     }),
-    signal: AbortSignal.timeout(180_000),
+    signal: AbortSignal.timeout(300_000),
   });
   const data = (await r.json().catch(() => ({}))) as {
     error?: { message?: string };
@@ -222,13 +224,14 @@ async function callOpenRouter(target: Target, key: string, req: Request, _s: Sto
             : req.prompt,
         },
       ],
-      temperature: 0.2,
+      // Los modelos Claude recientes (Sonnet 5.5, Opus 5.5…) rechazan cambiar la temperatura: va la de por defecto.
+      ...(/^anthropic\//.test(target.model) ? {} : { temperature: 0.2 }),
       max_tokens: req.maxOutputTokens ?? 16384,
       usage: { include: true },
       ...(req.json ? { response_format: { type: 'json_object' } } : {}),
       ...(privateOnly ? { provider: { data_collection: 'deny' } } : {}),
     }),
-    signal: AbortSignal.timeout(180_000),
+    signal: AbortSignal.timeout(300_000),
   });
   const data = (await r.json().catch(() => ({}))) as {
     error?: { message?: string };
@@ -474,4 +477,56 @@ export async function openRouterKeyInfo() {
 
 export function budget() {
   return stored().monthlyBudgetUsd;
+}
+
+// ───────── Costo estimado antes de llamar a la IA ─────────
+
+/** Precios de referencia (USD por millón de tokens) cuando el panel no tiene uno guardado. */
+const KNOWN_PRICES: Record<string, Price> = {
+  'anthropic/claude-sonnet-5.5': { input: 2, output: 10 },
+  'anthropic/claude-opus-5.5': { input: 4, output: 20 },
+  'anthropic/claude-haiku-5.5': { input: 0.1, output: 0.5 },
+  'gemini-flash-latest': { input: 0.3, output: 2.5 },
+};
+let orPrices: { at: number; map: Map<string, Price> } | null = null;
+
+async function priceOf(t: Target, s: Stored): Promise<Price | null> {
+  if (s.prices[t.model]) return s.prices[t.model];
+  if (t.provider === 'openrouter') {
+    try {
+      if (!orPrices || Date.now() - orPrices.at > 6 * 3_600_000) {
+        const list = await listModels('openrouter');
+        orPrices = { at: Date.now(), map: new Map(list.filter((m) => m.price).map((m) => [m.id, m.price!])) };
+      }
+      const p = orPrices.map.get(t.model);
+      if (p) return p;
+    } catch {
+      // Sin conexión con OpenRouter: se usa la referencia.
+    }
+  }
+  return KNOWN_PRICES[t.model] ?? (t.model.endsWith(':free') ? { input: 0, output: 0 } : null);
+}
+
+/** Tokens aproximados de un archivo: cada página de PDF va como texto e imagen; una imagen, unos 1.600. */
+function fileTokens(f: AiFile): number {
+  if (f.mimeType.startsWith('image/')) return 1600;
+  const pages = (f.data.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) ?? []).length || Math.max(1, Math.round(f.data.length / 60_000));
+  return pages * 2000;
+}
+
+/**
+ * Cuánto costaría aproximadamente una llamada, con el modelo principal del perfil: tokens de entrada contados por
+ * caracteres (unos 3,5 por token en español) y por archivos, y los de salida según la tarea (los modelos que razonan
+ * gastan más). Es una estimación: el costo real queda en el consumo de IA.
+ */
+export async function estimateCost(req: Omit<Request, 'json'>, expectedOutput = 6000) {
+  const s = stored();
+  const t = s.profiles[req.profile].primary;
+  const files = req.files ?? [];
+  const inputTokens = Math.round((req.system.length + req.prompt.length) / 3.5) + files.reduce((n, f) => n + fileTokens(f), 0);
+  const thinking = /^anthropic\/|gemini-(2\.5|3)|flash-latest|pro/i.test(t.model);
+  const outputTokens = Math.round(expectedOutput * (thinking ? 1.6 : 1));
+  const price = await priceOf(t, s);
+  const costUsd = price ? (inputTokens * price.input + outputTokens * price.output) / 1e6 : null;
+  return { provider: t.provider, model: t.model, inputTokens, outputTokens, files: files.length, costUsd, maxUsd: costUsd === null ? null : costUsd * 1.8 };
 }

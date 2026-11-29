@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AiError, completeJson, type AiFile } from '../ai.ts';
+import { AiError, completeJson, estimateCost, type AiFile, type AiRequest } from '../ai.ts';
 import { DATA_DIR } from '../config.ts';
 import { db as sqlite, getProposal, getProposalBySlug, type Proposal } from '../db.ts';
 import { HttpError, json, readBody, readJson } from '../http.ts';
@@ -34,7 +34,36 @@ export interface TemplateItem {
   details: string[];
   /** Cobro mensual que el cliente puede pagar por año (12 meses) al aprobar. */
   annual: boolean;
+  /** Horas del ítem (suma de sus actividades). El precio de pago único = horas × tarifa; la tarifa nunca se muestra. */
+  hours?: number;
+  /** Actividades con sus horas (salen del correo o las estima la IA): van en la tabla «Detalle», como en el Cotizador 2026. */
+  tasks?: TemplateTask[];
 }
+
+export interface TemplateTask {
+  name: string;
+  /** Fase del cronograma a la que pertenece (título exacto de una fase). */
+  phase: string;
+  hours: number;
+}
+
+export interface TemplatePhase {
+  title: string;
+  /** «Semana 1», «Semanas 2 a 3», «Día 1». */
+  when: string;
+  text: string;
+}
+
+// ───────── Tarifa por hora (como meta.tarifa del Cotizador 2026) ─────────
+
+export interface Rates {
+  cop: number;
+  usd: number;
+}
+
+const DEFAULT_RATES: Rates = { cop: 50_000, usd: 20 };
+export const getRates = (): Rates => ({ ...DEFAULT_RATES, ...(db.getSetting<Partial<Rates>>('proposal_rates') ?? {}) });
+const rateFor = (currency: 'COP' | 'USD', r = getRates()) => (currency === 'USD' ? r.usd : r.cop);
 
 export interface TemplateData {
   /** Lo que ve el cliente como título de la propuesta. */
@@ -51,6 +80,8 @@ export interface TemplateData {
   validityDays: number;
   /** Plazo de implementación (p. ej. «Máximo 1 mes desde la aprobación»); vacío = no se muestra. */
   timeline: string;
+  /** Fases del cronograma (opcional): con 2 o más se muestra la diapositiva «Cronograma» con las horas de cada fase. */
+  phases?: TemplatePhase[];
 }
 
 interface Row {
@@ -95,6 +126,13 @@ export function cleanData(raw: unknown): TemplateData {
     const name = str(i.name, 160);
     if (!name) return [];
     const price = Math.max(0, Math.round(Number(i.price) || 0));
+    const tasks = (Array.isArray(i.tasks) ? i.tasks : []).slice(0, 30).flatMap((x): TemplateTask[] => {
+      const t = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+      const tname = str(t.name, 200);
+      const hours = Math.min(2000, Math.round((Number(t.hours) || 0) * 2) / 2);
+      return tname && hours > 0 ? [{ name: tname, phase: str(t.phase, 120), hours }] : [];
+    });
+    const taskHours = tasks.reduce((s, t) => s + t.hours, 0);
     return [
       {
         name,
@@ -104,6 +142,8 @@ export function cleanData(raw: unknown): TemplateData {
         optional: i.optional === true,
         details: lines(i.details, 20),
         annual: i.annual === true && i.billing === 'mensual',
+        ...(taskHours > 0 ? { hours: taskHours } : Number(i.hours) > 0 ? { hours: Math.min(2000, Math.round(Number(i.hours) * 2) / 2) } : {}),
+        ...(tasks.length ? { tasks } : {}),
       },
     ];
   });
@@ -118,6 +158,14 @@ export function cleanData(raw: unknown): TemplateData {
     terms: lines(b.terms),
     validityDays: Math.min(365, Math.max(0, Math.round(Number(b.validityDays) || 0))) || 30,
     timeline: str(b.timeline, 160),
+    ...(() => {
+      const phases = (Array.isArray(b.phases) ? b.phases : []).slice(0, 6).flatMap((x): TemplatePhase[] => {
+        const p = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+        const title = str(p.title, 120);
+        return title ? [{ title, when: str(p.when, 60), text: str(p.text, 400) }] : [];
+      });
+      return phases.length ? { phases } : {};
+    })(),
   };
 }
 
@@ -574,6 +622,10 @@ const priceText = (i: TemplateItem, c: string) =>
   `${cop(i.price)} ${c} ${PERIOD[i.billing]}`.replace(' pago único', ' · pago único') + (i.annual ? ` · o ${cop(i.price * 12)} ${c} / año` : '');
 const annualLine = (i: TemplateItem, c: string) => (i.annual ? `También en pago anual: ${cop(i.price * 12)} ${c} / año (12 meses).` : '');
 
+/** «12 h» / «1,5 h» (o sin la «h» en las celdas numéricas). */
+const hoursText = (h: number, unit = true) => `${Number.isInteger(h) ? h : String(h).replace('.', ',')}${unit ? ' h' : ''}`;
+const lower = (s: string) => (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
 /** «Chatbot con inteligencia artificial para» + «Grupo Oral Flex.»: el cliente (o las últimas palabras) va resaltado. */
 function headline(d: TemplateData): { title: string; accent: string } {
   const t = d.title.trim().replace(/[.]$/, '');
@@ -627,6 +679,30 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
   const cards = base.map((i) => ({ title: i.name, items: (i.details.length ? i.details : [i.description]).filter(Boolean).slice(0, 6) }));
   if (cards.length) {
     slides.push({ role: 'alcance', type: 'cards', menu: 'Alcance general', eyebrow: 'Alcance general', title: 'Esto incluye la propuesta.', cards, cols: Math.min(4, cards.length) });
+  }
+  // Detalle, como en el Cotizador 2026: cada actividad con su fase y sus horas, el total de horas y el valor.
+  // Nunca la tarifa por hora: solo horas y totales.
+  const detailed = base.filter((i) => i.tasks?.length);
+  const phaseCol = detailed.some((i) => i.tasks!.some((t) => t.phase));
+  for (const i of detailed) {
+    const total = i.tasks!.reduce((s, t) => s + t.hours, 0);
+    slides.push({
+      role: 'detalle',
+      type: 'table',
+      menu: detailed.length > 1 ? `Detalle · ${i.name}`.slice(0, 40) : 'Detalle',
+      eyebrow: detailed.length > 1 ? `Detalle · ${i.name}` : 'Detalle de actividades',
+      title: `${hoursText(total)} de trabajo para ${lower(i.name)}.`,
+      columns: phaseCol ? ['Actividad', 'Fase', 'Horas'] : ['Actividad', 'Horas'],
+      rows: i.tasks!.map((t) => (phaseCol ? [t.name, t.phase || '—', hoursText(t.hours, false)] : [t.name, hoursText(t.hours, false)])),
+      total: phaseCol ? ['Total horas', '', hoursText(total)] : ['Total horas', hoursText(total)],
+      aside: {
+        eyebrow: 'Inversión',
+        figure: cop(i.price),
+        unit: `${c}${i.billing === 'unico' ? ' · pago único' : ` ${PERIOD[i.billing]}`}`,
+        text: i.description || (i.details[0] ?? ''),
+      },
+      numeric: true,
+    });
   }
 
   // Inversión: un plan por ítem, la tarjeta «Cómo se paga» y las condiciones.
@@ -696,6 +772,22 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
         : '') +
       'Cada pago se hace por el valor indicado en la propuesta. Al recibirlo te enviamos la cuenta de cobro y la confirmación.',
   });
+  // Cronograma: las fases con su momento y las horas de las actividades de cada una.
+  if ((d.phases?.length ?? 0) >= 2) {
+    const tasks = base.flatMap((i) => i.tasks ?? []);
+    slides.push({
+      role: 'cronograma',
+      type: 'timeline',
+      menu: 'Cronograma',
+      eyebrow: 'Cronograma',
+      title: d.timeline ? `${d.timeline.replace(/\.$/, '')}, por fases.` : 'Así avanzamos, fase por fase.',
+      steps: d.phases!.map((p) => {
+        const h = tasks.filter((t) => t.phase.trim().toLowerCase() === p.title.trim().toLowerCase()).reduce((s, t) => s + t.hours, 0);
+        return { when: p.when, title: p.title, text: p.text, hours: h ? hoursText(h, false) : 0 };
+      }),
+      callout: { eyebrow: 'Ten en cuenta', text: 'Las fechas exactas se acuerdan al aprobar, según la disponibilidad de los insumos que nos entregues.' },
+    });
+  }
   slides.push(structuredClone(TRAYECTORIA));
   slides.push({
     role: 'cierre',
@@ -845,23 +937,90 @@ function save(id: number | null, body: Record<string, unknown>): Row {
  * Borrador de plantilla con IA a partir de lo que describes (servicio, cliente, valores) o, desde una solicitud de
  * cotización, del correo completo con sus adjuntos (`files`: PDF e imágenes que el modelo lee directamente).
  */
-export async function draftWithAi(brief: string, opts: { files?: AiFile[]; fromEmail?: boolean } = {}): Promise<{ name: string; data: TemplateData }> {
+/** Lo que se le manda a la IA para armar la propuesta: sirve para generarla y para estimar su costo antes. */
+export function draftRequest(brief: string, opts: { files?: AiFile[]; fromEmail?: boolean } = {}): AiRequest {
   if (brief.length < 20) throw new HttpError(400, 'Describe un poco más la propuesta: servicio, cliente y valores.');
+  const rates = getRates();
   const source = opts.fromEmail
-    ? `Te paso una solicitud de cotización que llegó por correo (con el texto de sus adjuntos y, si los hay, los PDF o imágenes adjuntos). Arma la propuesta que responde a lo que piden: un ítem por cada entregable o módulo que pidan, con lo que incluye en "details". Usa los precios que aparezcan en el correo o en la descripción; si no hay precios, deja 0 para que el responsable los ponga. "agency" es la empresa que pide la cotización; si es una agencia que cotiza para su cliente, el cliente va en "endClient".`
+    ? `Te paso una solicitud de cotización que llegó por correo, con el texto de sus adjuntos (y, si los hay, los PDF o imágenes adjuntos). Arma la propuesta que responde EXACTAMENTE a lo que piden. "agency" es la empresa que pide la cotización; si es una agencia que cotiza para su cliente, el cliente va en "endClient".`
     : 'Convierte la descripción en una propuesta comercial estructurada.';
-  const { data } = await completeJson<{ name?: unknown; data?: unknown }>({
+  return {
     profile: 'propuestas',
     purpose: 'plantilla',
     files: opts.files,
-    system: `Eres el asistente comercial de DeerSystems, una agencia colombiana de desarrollo de software, automatización e IA.
-${source} Escribe en español neutro y claro, sin inventar valores: usa solo los precios que te den (si no hay, deja 0).
+    system: `Eres el asistente comercial de DeerSystems, una agencia colombiana de desarrollo de software, automatización e IA. Armas propuestas como el Cotizador 2026 de DeerSystems.
+${source}
+Escribe en español neutro, claro y en segunda persona, sin relleno ni emojis.
+
+CÓMO SE ARMA (Cotizador 2026):
+- Cada ítem de pago único (desarrollo, implementación, ajustes) lleva sus ACTIVIDADES en "tasks": [{"name": "actividad concreta", "phase": "título exacto de una fase", "hours": horas}]. Entre 3 y 12 actividades por ítem.
+- Si el correo o los adjuntos ya traen qué hacer, las tareas o las horas, cópialos TAL CUAL en "tasks" (mismos nombres y mismas horas); no los resumas, no los juntes, no cambies las horas. Solo estima horas (múltiplos de 0,5, realistas para un desarrollador senior) para lo que no las trae.
+- "phases": de 3 a 6 fases del cronograma (las del correo si las hay), cada una con "when" ("Semana 1", "Semanas 2 a 3", o "Día 1" en trabajos cortos) y "text" (una frase). Cada actividad va en una de estas fases.
+- "details" de cada ítem: 2 a 5 frases cortas de lo que incluye (el alcance), no las actividades.
+
+PRECIOS:
+1. Si el correo o las indicaciones dan el precio de algo, usa ese precio y pon "priceFromEmail": true en ese ítem.
+2. Si no, el precio de un ítem de pago único es la suma de las horas de sus actividades × la tarifa: ${rates.cop.toLocaleString('es-CO')} COP por hora o ${rates.usd} USD por hora, según la moneda de la propuesta.
+3. Nunca uses "billing": "hora" ni cobres por hora: cotiza el total de horas como pago único.
+4. Lo recurrente (servidor, hosting, IA por uso, soporte, mantenimiento) usa el precio del catálogo si hay uno equivalente en la misma moneda (no conviertas entre COP y USD); si no, deja 0 para que el responsable lo ponga.
+5. NUNCA escribas la tarifa por hora, «costo por hora», «valor hora» ni fórmulas de precio en ningún texto (title, intro, description, details, terms, phases). Las horas solo van en "tasks".${catalog()}
+
 Devuelve SOLO JSON con esta forma:
-{"name": "nombre corto de la plantilla", "data": {"title": "título que ve el cliente", "agency": "a quién va dirigida (empresa o agencia)", "endClient": "cliente final si es una agencia, si no vacío", "intro": "2 a 4 frases: qué se propone y para qué", "currency": "COP" o "USD", "items": [{"name": "...", "description": "...", "price": número entero sin puntos, "billing": "unico" | "mensual" | "anual" | "hora", "optional": true si es un adicional, "details": ["qué incluye", "..."], "annual": true solo si es mensual y se permite pagarlo por año}], "includes": [], "terms": ["condiciones: pagos, qué es opcional, qué no incluye"], "validityDays": 30, "timeline": "plazo de implementación si lo dan, p. ej. Máximo 1 mes desde la aprobación; si no, vacío"}}`,
+{"name": "nombre corto de la plantilla", "data": {"title": "título llamativo que nombra el resultado para el cliente (máx. 10 palabras)", "agency": "empresa que pide", "endClient": "cliente final si es una agencia, si no vacío", "intro": "2 a 4 frases: qué entendimos y cómo lo resolvemos", "currency": "COP" o "USD", "items": [{"name": "...", "description": "una frase", "price": número entero sin puntos, "priceFromEmail": false, "billing": "unico" | "mensual" | "anual", "optional": true si es un adicional, "tasks": [{"name": "...", "phase": "...", "hours": 4}], "details": ["qué incluye", "..."], "annual": true solo si es mensual y se permite pagarlo por año}], "phases": [{"title": "...", "when": "Semana 1", "text": "..."}], "includes": [], "terms": ["condiciones: forma de pago, qué no incluye"], "validityDays": 30, "timeline": "plazo total, p. ej. 4 semanas desde la aprobación"}}`,
     prompt: brief.slice(0, opts.fromEmail ? 60_000 : 6000),
-    maxOutputTokens: 6000,
+    maxOutputTokens: 16_000,
+  };
+}
+
+/** Quita de los textos cualquier mención de la tarifa o del costo por hora (el cliente solo ve horas y totales). */
+const RATE_TEXT = /(tarifa|costo|valor|precio)\s+(por\s+)?hora|\/\s*hora\b|por hora\b/i;
+
+/**
+ * Borrador de propuesta con IA a partir de lo que describes o, desde una solicitud de cotización, del correo
+ * completo con sus adjuntos (`files`: PDF e imágenes que el modelo lee directamente).
+ */
+export async function draftWithAi(
+  brief: string,
+  opts: { files?: AiFile[]; fromEmail?: boolean } = {},
+): Promise<{ name: string; data: TemplateData; ai: { model: string; costUsd: number; inputTokens: number; outputTokens: number } }> {
+  const req = draftRequest(brief, opts);
+  const { data, completion } = await completeJson<{ name?: unknown; data?: unknown }>(req);
+  const raw = (data.data && typeof data.data === 'object' ? data.data : {}) as Record<string, unknown>;
+  const fromEmail = new Set(
+    (Array.isArray(raw.items) ? raw.items : []).flatMap((x, k) => ((x as Record<string, unknown>)?.priceFromEmail === true ? [k] : [])),
+  );
+  const d = cleanData(raw);
+  const rate = rateFor(d.currency);
+  d.items = d.items.map((i, k) => {
+    // Nunca cobro por hora: el total de horas pasa a pago único.
+    const billing = i.billing === 'hora' ? 'unico' : i.billing;
+    const price = billing === 'unico' && i.hours && !fromEmail.has(k) ? Math.round(i.hours * rate) : i.price;
+    return { ...i, billing, price, details: i.details.filter((x) => !RATE_TEXT.test(x)), description: RATE_TEXT.test(i.description) ? '' : i.description };
   });
-  return { name: str(data.name, 160) || 'Propuesta personalizada', data: cleanData(data.data) };
+  d.terms = d.terms.filter((x) => !RATE_TEXT.test(x));
+  d.includes = d.includes.filter((x) => !RATE_TEXT.test(x));
+  if (RATE_TEXT.test(d.intro)) d.intro = d.intro.split(/(?<=\.)\s+/).filter((x) => !RATE_TEXT.test(x)).join(' ');
+  return {
+    name: str(data.name, 160) || 'Propuesta personalizada',
+    data: d,
+    ai: { model: completion.model, costUsd: completion.costUsd, inputTokens: completion.inputTokens, outputTokens: completion.outputTokens },
+  };
+}
+
+/** Los precios ya definidos en tus plantillas (servidor, IA, soporte…), para que la IA los use como referencia. */
+function catalog(): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of sqlite.prepare('SELECT data FROM proposal_templates ORDER BY uses DESC, id').all() as { data: string }[]) {
+    const d = parse(r.data);
+    for (const i of d.items) {
+      const key = `${i.name.toLowerCase()}|${i.billing}|${d.currency}`;
+      if (!i.price || i.billing === 'hora' || seen.has(key) || out.length >= 60) continue;
+      seen.add(key);
+      out.push(`- ${i.name}: ${i.price.toLocaleString('es-CO')} ${d.currency} (${i.billing === 'unico' ? 'pago único' : `por ${i.billing === 'mensual' ? 'mes' : 'año'}`})`);
+    }
+  }
+  return out.length ? `\nCATÁLOGO DE PRECIOS DE DEERSYSTEMS (de sus plantillas):\n${out.join('\n')}` : '';
 }
 
 export async function handleTemplates(
@@ -894,6 +1053,19 @@ export async function handleTemplates(
 
     // Vista previa: el HTML tal como lo verá el cliente (con lo que hay en pantalla, guardado o no).
     // El diseño de las propuestas (plantilla del cotizador): ver cuál se usa, subir una versión nueva o volver a la original.
+    // Tarifa por hora con la que se cotiza el desarrollo (como meta.tarifa del Cotizador 2026).
+    case 'GET proposal-templates/rates':
+      json(res, 200, getRates());
+      return true;
+    case 'PUT proposal-templates/rates': {
+      const body = await readJson(req);
+      const n = (v: unknown, fallback: number, max: number) => (Number(v) > 0 ? Math.min(max, Math.round(Number(v) * 100) / 100) : fallback);
+      const cur = getRates();
+      const next: Rates = { cop: Math.round(n(body.cop, cur.cop, 10_000_000)), usd: n(body.usd, cur.usd, 10_000) };
+      db.setSetting('proposal_rates', next);
+      json(res, 200, next);
+      return true;
+    }
     case 'GET proposal-templates/design':
       json(res, 200, designInfo());
       return true;
@@ -918,6 +1090,11 @@ export async function handleTemplates(
       return true;
     }
 
+    case 'POST proposal-templates/draft/estimate': {
+      const body = await readJson(req);
+      json(res, 200, { estimate: await estimateCost(draftRequest(str(body.brief, 6000)), 7000) });
+      return true;
+    }
     case 'POST proposal-templates/draft': {
       const body = await readJson(req);
       try {

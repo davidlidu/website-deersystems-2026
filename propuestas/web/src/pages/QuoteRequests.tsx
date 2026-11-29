@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, formatDateTime, timeAgo, useApi, useLocation } from '../lib';
 import { Empty, ErrorBox, Loading, useAction, useToast } from '../ui';
 import type { ProposalRow } from './Proposals';
-import type { TemplateData } from './ProposalTemplates';
+import { EstimateBox, type Estimate, type TemplateData } from './ProposalTemplates';
 import { SendProposalsDialog, type ReplyTo } from './ProposalSend';
 
 /**
@@ -38,6 +38,8 @@ export interface RequestDraft {
   name: string;
   data: TemplateData;
   attachments?: { read: string[]; skipped: { name: string; reason: string }[] };
+  /** Lo que costó generarla. */
+  ai?: { model: string; costUsd: number; inputTokens: number; outputTokens: number };
 }
 
 interface Data {
@@ -276,6 +278,7 @@ export function QuoteRequests({
 function CreateProposal({ request, onClose, onDone }: { request: Request; onClose: () => void; onDone: (draft: RequestDraft | null) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [notes, setNotes] = useState('');
+  const [estimate, setEstimate] = useState<{ estimate: Estimate; attachments: { read: string[]; skipped: { name: string; reason: string }[] } } | null>(null);
   const { busy, run } = useAction();
   useEffect(() => ref.current?.showModal(), []);
   const files = request.attachments;
@@ -293,8 +296,8 @@ function CreateProposal({ request, onClose, onDone }: { request: Request; onClos
           <section className="qcreate__opt">
             <strong>✨ Generarla con IA desde el correo</strong>
             <p className="hint">
-              La IA lee el correo completo{files.length ? ' y sus adjuntos' : ''} y arma los ítems, lo que incluye cada uno, los opcionales y las
-              condiciones. Si el correo no trae precios, quedan en 0 para que los pongas.
+              La IA lee el correo completo{files.length ? ' y sus adjuntos' : ''} y arma la propuesta como el Cotizador 2026: las actividades con sus horas
+              (las del correo, tal cual), las fases del cronograma y el valor (horas × tu tarifa). Antes de generarla ves cuánto cuesta.
             </p>
             {files.length > 0 && (
               <ul className="qreq__reqs">
@@ -312,22 +315,35 @@ function CreateProposal({ request, onClose, onDone }: { request: Request; onClos
                   rows={3}
                   value={notes}
                   maxLength={4000}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => {
+                    setNotes(e.target.value);
+                    setEstimate(null);
+                  }}
                   placeholder="Ej.: setup $1.500.000 pago único, soporte $200.000 al mes opcional, entrega en 6 semanas. Cotiza en USD."
                 />
               </span>
             </label>
-            <button
-              className="btn btn--primary btn--sm"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  onDone(await api<RequestDraft>('POST', `quote-requests/${request.id}/draft`, { notes }));
-                })
-              }
-            >
-              {busy ? 'Leyendo el correo y armando la propuesta…' : 'Generar con IA'}
-            </button>
+            {estimate ? (
+              <>
+                {estimate.attachments.skipped.length > 0 && (
+                  <p className="hint">No se leerán: {estimate.attachments.skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.</p>
+                )}
+                <EstimateBox
+                  estimate={estimate.estimate}
+                  busy={busy}
+                  onBack={() => setEstimate(null)}
+                  onApprove={() => run(async () => onDone(await api<RequestDraft>('POST', `quote-requests/${request.id}/draft`, { notes })))}
+                />
+              </>
+            ) : (
+              <button
+                className="btn btn--primary btn--sm"
+                disabled={busy}
+                onClick={() => run(async () => setEstimate(await api('POST', `quote-requests/${request.id}/estimate`, { notes })))}
+              >
+                {busy ? 'Leyendo el correo y los adjuntos…' : 'Ver costo y generar con IA'}
+              </button>
+            )}
           </section>
 
           <section className="qcreate__opt">

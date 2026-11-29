@@ -9,6 +9,8 @@ export const REDIRECT_URI = `${PARTNERS_URL}/auth/google/callback`;
  * cada fase: Gmail (enviar y leer la bandeja para detectar solicitudes de cotización), Drive (solo archivos que crea la
  * app), Calendar (leer y crear eventos) y Meet (transcripciones).
  */
+const MEET = 'https://meet.googleapis.com/v2';
+
 export const CONNECT_SCOPES = [
   'openid',
   'email',
@@ -17,6 +19,8 @@ export const CONNECT_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/meetings.space.readonly',
+  // Activar grabación y transcripción automáticas en las reuniones que crea la plataforma.
+  'https://www.googleapis.com/auth/meetings.space.settings',
 ];
 
 export function authUrl(state: string, mode: 'login' | 'connect'): string {
@@ -84,7 +88,14 @@ export function connectionStatus() {
   const c = getSetting<Connection>('google');
   if (!c) return { connected: false as const };
   const missing = CONNECT_SCOPES.filter((s) => s.startsWith('https://') && !c.scopes.includes(s));
-  return { connected: true as const, email: c.email, connectedAt: c.connectedAt, missingScopes: missing, error: c.error ?? null };
+  return {
+    connected: true as const,
+    email: c.email,
+    connectedAt: c.connectedAt,
+    missingScopes: missing,
+    error: c.error ?? null,
+    meetAuto: getSetting<{ ok: boolean; error: string | null; at: string }>('meet_auto'),
+  };
 }
 
 /** ¿La cuenta conectada tiene alguno de estos permisos? (p. ej. calendar.events o el antiguo calendar.readonly) */
@@ -495,7 +506,50 @@ export async function createCalendarEvent(e: {
     const hint = r.status === 403 ? ' Vuelve a conectar Google en Configuración para dar el permiso de crear eventos.' : '';
     throw new GoogleError(`Calendar ${r.status}: ${data.error?.message ?? 'no se pudo crear la reunión'}.${hint}`);
   }
+  // Grabación y transcripción automáticas: si falla, la reunión queda creada igual y se informa en Configuración.
+  if (data.conferenceData?.conferenceId) await enableAutoArtifacts(data.conferenceData.conferenceId);
   return data;
+}
+
+/**
+ * Activa en la sala de Meet la grabación y la transcripción automáticas: empiezan solas cuando la reunión inicia
+ * (Meet avisa a los asistentes, como siempre que se graba). Necesita el permiso meetings.space.settings y una edición de
+ * Workspace con grabación (Business Standard o superior). No frena la creación de la reunión: el resultado queda en
+ * la configuración (`meet_auto`) para verlo en Configuración → Google.
+ */
+export async function enableAutoArtifacts(meetingCode: string): Promise<boolean> {
+  const save = (ok: boolean, error: string | null) => setSetting('meet_auto', { ok, error, at: new Date().toISOString() });
+  if (!hasAnyScope('meetings.space.settings')) {
+    save(false, 'Falta el permiso de Meet para activar la grabación: vuelve a conectar Google y acéptalo.');
+    return false;
+  }
+  try {
+    const headers = { Authorization: `Bearer ${await accessToken()}`, 'Content-Type': 'application/json' };
+    const space = (await (await gfetch(`${MEET}/spaces/${encodeURIComponent(meetingCode)}`, { headers })).json().catch(() => ({}))) as { name?: string; error?: { message?: string } };
+    if (!space.name) throw new GoogleError(space.error?.message ?? 'no se encontró la sala de Meet');
+    const mask = ['config.artifactConfig.recordingConfig.autoRecordingGeneration', 'config.artifactConfig.transcriptionConfig.autoTranscriptionGeneration'].join(',');
+    const r = await gfetch(`${MEET}/${space.name}?updateMask=${encodeURIComponent(mask)}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({
+        config: {
+          artifactConfig: {
+            recordingConfig: { autoRecordingGeneration: 'ON' },
+            transcriptionConfig: { autoTranscriptionGeneration: 'ON' },
+          },
+        },
+      }),
+    });
+    const body = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
+    if (!r.ok) throw new GoogleError(`Meet ${r.status}: ${body.error?.message ?? 'no se pudo activar la grabación'}`);
+    save(true, null);
+    return true;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn('No se activó la grabación automática de Meet:', message);
+    save(false, message.slice(0, 300));
+    return false;
+  }
 }
 
 /**
@@ -584,7 +638,6 @@ export async function calendarEvents(timeMin: string, timeMax: string): Promise<
 
 // ───────── Meet: grabaciones y transcripciones ─────────
 
-const MEET = 'https://meet.googleapis.com/v2';
 
 async function meetGet<T>(path: string): Promise<T> {
   const r = await gfetch(`${MEET}/${path}`, { headers: { Authorization: `Bearer ${await accessToken()}` } });

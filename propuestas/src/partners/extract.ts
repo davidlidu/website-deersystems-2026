@@ -481,6 +481,7 @@ Reglas:
 - "side" es "cliente" cuando la tarea depende del cliente (accesos, contenidos, aprobaciones, pagos); lo demás es "deersystems".
 - ${DELIVERY_RULE} Conserva el valor actual de las tareas que no cambian.
 - No incluyas precios ni valores en tareas. Los valores van SOLO en "payments".
+- Las reuniones con el cliente van en "meetings". Si piden quitarlas («sin reuniones con el cliente», «quita las reuniones»), devuelve "meetings": [] (o solo las que pidan conservar) y quita también las tareas de las fases que sean reuniones con el cliente. No las conviertas en tareas.
 - "payments" es el plan de pagos COMPLETO: devuelve los pagos actuales sin cambios si no se pide nada sobre pagos. Si se pide agregar o cambiar pagos, calcula "amount" con los valores aprobados (p. ej. 50 % de la fase) y pon "dueDate" en la fecha de la entrega o del hito que corresponda. Si no hay valores para calcular el monto, no inventes uno: deja el plan de pagos igual y explícalo en "changes".
 - "changes": entre 1 y 8 frases que expliquen qué cambiaste. Si la instrucción no se puede aplicar, deja el plan igual y explícalo en "changes".`,
   });

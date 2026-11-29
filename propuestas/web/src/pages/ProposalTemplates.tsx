@@ -24,9 +24,41 @@ interface Item {
   details: string[];
   /** Mensualidad que el cliente puede pagar por año (12 meses) al aprobar. */
   annual?: boolean;
+  /** Horas del ítem (suma de sus actividades): el precio de pago único = horas × tarifa. La tarifa no se muestra. */
+  hours?: number;
+  /** Actividades con su fase y sus horas: van en la tabla «Detalle» de la propuesta. */
+  tasks?: Task[];
+}
+
+interface Task {
+  name: string;
+  phase: string;
+  hours: number;
+}
+
+interface Phase {
+  title: string;
+  when: string;
+  text: string;
+}
+
+/** Costo estimado de generar con IA, antes de gastar. */
+export interface Estimate {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  files: number;
+  costUsd: number | null;
+  maxUsd: number | null;
+}
+
+interface Rates {
+  cop: number;
+  usd: number;
 }
 
 export interface TemplateData {
+  phases?: Phase[];
   title: string;
   agency: string;
   endClient: string;
@@ -125,7 +157,7 @@ function RequestBanner({ request, draft, onCancel }: { request: QuoteRequest; dr
         <p className="hint">
           «{request.subject}» ·{' '}
           {draft
-            ? `La IA la armó con el correo${draft.attachments?.read.length ? ` y ${draft.attachments.read.length} adjunto(s): ${draft.attachments.read.join(', ')}` : ''}. Revisa los valores, guárdala y publícala.`
+            ? `La IA la armó con el correo${draft.attachments?.read.length ? ` y ${draft.attachments.read.length} adjunto(s): ${draft.attachments.read.join(', ')}` : ''}${draft.ai ? ` (${draft.ai.model}, costó ${draft.ai.costUsd ? `US$${draft.ai.costUsd.toFixed(3).replace('.', ',')}` : 'sin costo informado'})` : ''}. Revisa las actividades, las horas y los valores, guárdala y publícala.`
             : 'Elige una plantilla y usa «Usar»: al publicarla podrás responder el correo con ella.'}
           {skipped.length > 0 && ` No se pudieron leer: ${skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.`}
         </p>
@@ -188,6 +220,7 @@ function TemplatesBody({ onPublished, draft }: { onPublished: (p: ProposalRow, s
   return (
     <>
       <DesignCard />
+      <RatesCard />
       <div className="tpl-toolbar">
         <p>
           Elige una plantilla, ajústala para el cliente y publícala: queda en propuestas con su enlace y el botón de aprobar, lista para enviar por
@@ -335,6 +368,8 @@ function TemplateEditor({
   const [category, setCategory] = useState<Category>(initial.category);
   const [d, setD] = useState<TemplateData>(initial.data);
   const [preview, setPreview] = useState<string | null>(null);
+  const rates = useApi<Rates>('proposal-templates/rates');
+  const rate = rates.data ? (d.currency === 'USD' ? rates.data.usd : rates.data.cop) : 0;
   const { busy, run } = useAction();
   const toast = useToast();
   const set = (patch: Partial<TemplateData>) => setD({ ...d, ...patch });
@@ -418,6 +453,24 @@ function TemplateEditor({
                   <span className="input__prefix">{d.currency === 'USD' ? 'USD $' : '$'}</span>
                   <MoneyInput value={String(it.price || '')} onChange={(v) => setItem(i, { price: Math.round(Number(v) || 0) })} placeholder="0" aria-label="Valor" />
                 </span>
+                {it.billing === 'unico' && (
+                  <span className="input tpl-item__hours" title={rate ? `Horas estimadas: el valor se calcula con la tarifa (${d.currency === 'USD' ? `USD ${rate}` : `$${rate.toLocaleString('es-CO')}`} por hora). El cliente no ve las horas.` : 'Horas estimadas'}>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      readOnly={!!it.tasks?.length}
+                      value={it.hours ?? ''}
+                      placeholder="h"
+                      aria-label="Horas"
+                      onChange={(e) => {
+                        const hours = Math.max(0, Number(e.target.value) || 0);
+                        setItem(i, hours ? { hours, ...(rate ? { price: Math.round(hours * rate) } : {}) } : { hours: undefined });
+                      }}
+                    />
+                    <span className="input__suffix">h</span>
+                  </span>
+                )}
                 <span className="input input--chip">
                   <select value={it.billing} onChange={(e) => setItem(i, { billing: e.target.value as Billing })} aria-label="Cobro">
                     {(Object.keys(BILLING) as Billing[]).map((b) => (
@@ -456,6 +509,16 @@ function TemplateEditor({
                 placeholder="Qué incluye: un punto por línea (opcional)"
                 onChange={(e) => setItem(i, { details: e.target.value.split('\n') })}
               />
+              {it.billing === 'unico' && (
+                <Tasks
+                  tasks={it.tasks ?? []}
+                  phases={d.phases ?? []}
+                  onChange={(tasks) => {
+                    const hours = tasks.reduce((s, t) => s + (Number(t.hours) || 0), 0);
+                    setItem(i, { tasks: tasks.length ? tasks : undefined, ...(tasks.length ? { hours, ...(rate ? { price: Math.round(hours * rate) } : {}) } : {}) });
+                  }}
+                />
+              )}
             </div>
           ))}
         </div>
@@ -463,6 +526,8 @@ function TemplateEditor({
           + Agregar ítem
         </button>
       </div>
+
+      <Phases phases={d.phases ?? []} onChange={(phases) => set({ phases: phases.length ? phases : undefined })} />
 
       <div className="form-grid">
         <label className="field">
@@ -567,6 +632,7 @@ function PreviewDialog({ html, onClose, onUse }: { html: string; onClose: () => 
 
 function AiDialog({ onClose, onDraft }: { onClose: () => void; onDraft: (name: string, d: TemplateData) => void }) {
   const [brief, setBrief] = useState('');
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
   const { busy, run } = useAction();
   return (
     <Modal title="Crear una propuesta con IA" onClose={onClose} busy={busy}>
@@ -577,24 +643,138 @@ function AiDialog({ onClose, onDraft }: { onClose: () => void; onDraft: (name: s
       <textarea
         rows={7}
         value={brief}
-        onChange={(e) => setBrief(e.target.value)}
+        onChange={(e) => {
+          setBrief(e.target.value);
+          setEstimate(null);
+        }}
         placeholder="Ej.: Automatización de WhatsApp para la clínica Sonrisas, presentada por la agencia Click Lab. Setup $900.000 pago único, IA $60.000 al mes hasta 500 chats, servidor $850.000 al año. Opcional: soporte $200.000 al mes."
       />
-      <div className="actions actions--tight">
-        <button
-          className="btn btn--primary btn--sm"
-          disabled={busy || brief.trim().length < 20}
-          onClick={() =>
+      {estimate ? (
+        <EstimateBox
+          estimate={estimate}
+          busy={busy}
+          onBack={() => setEstimate(null)}
+          onApprove={() =>
             run(async () => {
               const r = await api<{ name: string; data: TemplateData }>('POST', 'proposal-templates/draft', { brief });
               onDraft(r.name, { ...r.data, items: r.data.items.length ? r.data.items : [emptyItem()] });
             })
           }
-        >
-          {busy ? 'Armando la propuesta…' : 'Armar propuesta'}
+        />
+      ) : (
+        <div className="actions actions--tight">
+          <button
+            className="btn btn--primary btn--sm"
+            disabled={busy || brief.trim().length < 20}
+            onClick={() => run(async () => setEstimate((await api<{ estimate: Estimate }>('POST', 'proposal-templates/draft/estimate', { brief })).estimate))}
+          >
+            {busy ? 'Calculando…' : 'Ver costo y armar'}
+          </button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** El costo estimado de generar con IA, para aprobarlo antes de gastar. */
+export function EstimateBox({ estimate, busy, onApprove, onBack }: { estimate: Estimate; busy: boolean; onApprove: () => void; onBack: () => void }) {
+  const money = (n: number) => `US$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`.replace('.', ',');
+  const k = (n: number) => `${Math.round(n / 100) / 10} mil`.replace('.', ',');
+  return (
+    <div className="estimate">
+      <strong>
+        {estimate.costUsd === null
+          ? 'Costo estimado: sin precio para este modelo'
+          : estimate.costUsd === 0
+            ? 'Costo estimado: gratis (modelo sin costo)'
+            : `Costo estimado: ~${money(estimate.costUsd)} (hasta ${money(estimate.maxUsd ?? estimate.costUsd)})`}
+      </strong>
+      <span className="hint">
+        {estimate.model} · unos {k(estimate.inputTokens)} tokens de entrada{estimate.files ? ` (con ${estimate.files} archivo${estimate.files > 1 ? 's' : ''})` : ''} y {k(estimate.outputTokens)} de salida.
+        {estimate.costUsd === null && ' Agrega su precio en Configuración → IA para estimarlo.'} El costo real queda en el consumo de IA.
+      </span>
+      <div className="actions actions--tight">
+        <button className="btn btn--primary btn--sm" disabled={busy} onClick={onApprove}>
+          {busy ? 'Generando la propuesta…' : 'Aprobar y generar'}
+        </button>
+        <button className="btn btn--outline btn--sm" disabled={busy} onClick={onBack}>
+          Cambiar
         </button>
       </div>
-    </Modal>
+    </div>
+  );
+}
+
+/** Actividades de un ítem: nombre, fase y horas. El valor del ítem es la suma de horas × tarifa. */
+function Tasks({ tasks, phases, onChange }: { tasks: Task[]; phases: Phase[]; onChange: (t: Task[]) => void }) {
+  const set = (k: number, patch: Partial<Task>) => onChange(tasks.map((t, j) => (j === k ? { ...t, ...patch } : t)));
+  const total = tasks.reduce((s, t) => s + (Number(t.hours) || 0), 0);
+  return (
+    <div className="tpl-tasks">
+      <span className="field__label">Actividades y horas {tasks.length ? `· ${String(total).replace('.', ',')} h` : '(opcional: salen en la tabla «Detalle»)'}</span>
+      {tasks.map((t, k) => (
+        <div key={k} className="tpl-task">
+          <span className="input">
+            <input value={t.name} maxLength={200} placeholder="Actividad" onChange={(e) => set(k, { name: e.target.value })} />
+          </span>
+          <span className="input">
+            {phases.length ? (
+              <select value={t.phase} onChange={(e) => set(k, { phase: e.target.value })} aria-label="Fase">
+                <option value="">Sin fase</option>
+                {phases.map((p) => (
+                  <option key={p.title} value={p.title}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input value={t.phase} maxLength={120} placeholder="Fase" onChange={(e) => set(k, { phase: e.target.value })} />
+            )}
+          </span>
+          <span className="input tpl-task__hours">
+            <input type="number" min={0} step={0.5} value={t.hours || ''} placeholder="h" aria-label="Horas" onChange={(e) => set(k, { hours: Math.max(0, Number(e.target.value) || 0) })} />
+            <span className="input__suffix">h</span>
+          </span>
+          <button type="button" className="icon-btn" onClick={() => onChange(tasks.filter((_, j) => j !== k))} aria-label="Quitar actividad">
+            ✕
+          </button>
+        </div>
+      ))}
+      <button type="button" className="btn btn--outline btn--xs" onClick={() => onChange([...tasks, { name: '', phase: phases[0]?.title ?? '', hours: 0 }])}>
+        + Actividad
+      </button>
+    </div>
+  );
+}
+
+/** Fases del cronograma: con 2 o más, la propuesta muestra el cronograma con las horas de cada fase. */
+function Phases({ phases, onChange }: { phases: Phase[]; onChange: (p: Phase[]) => void }) {
+  const set = (k: number, patch: Partial<Phase>) => onChange(phases.map((p, j) => (j === k ? { ...p, ...patch } : p)));
+  return (
+    <div>
+      <h3 className="subhead">Cronograma (opcional)</h3>
+      <div className="tpl-tasks">
+        {phases.map((p, k) => (
+          <div key={k} className="tpl-task tpl-phase">
+            <span className="input">
+              <input value={p.title} maxLength={120} placeholder="Fase (p. ej. Diseño)" onChange={(e) => set(k, { title: e.target.value })} />
+            </span>
+            <span className="input">
+              <input value={p.when} maxLength={60} placeholder="Semana 1" onChange={(e) => set(k, { when: e.target.value })} />
+            </span>
+            <span className="input tpl-phase__text">
+              <input value={p.text} maxLength={400} placeholder="Qué pasa en esta fase" onChange={(e) => set(k, { text: e.target.value })} />
+            </span>
+            <button type="button" className="icon-btn" onClick={() => onChange(phases.filter((_, j) => j !== k))} aria-label="Quitar fase">
+              ✕
+            </button>
+          </div>
+        ))}
+        <button type="button" className="btn btn--outline btn--xs" onClick={() => onChange([...phases, { title: '', when: `Semana ${phases.length + 1}`, text: '' }])}>
+          + Fase
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -722,6 +902,58 @@ function PublishDialog({
  * El diseño de las propuestas: la plantilla del Cotizador 2026. Cuando la cambias en tu equipo (p. ej. fases
  * desplegables), subes aquí la plantilla-propuesta.html nueva y las propuestas siguientes salen con ella.
  */
+/** Tarifa por hora con la que se cotiza el desarrollo (horas × tarifa, como en el Cotizador 2026). Es interna. */
+function RatesCard() {
+  const { data, setData } = useApi<Rates>('proposal-templates/rates');
+  const [cop, setCop] = useState('');
+  const [usd, setUsd] = useState('');
+  const { busy, run } = useAction();
+  const toast = useToast();
+  useEffect(() => {
+    if (data) {
+      setCop(String(data.cop));
+      setUsd(String(data.usd));
+    }
+  }, [data]);
+  if (!data) return null;
+  const changed = Number(cop) !== data.cop || Number(usd) !== data.usd;
+  return (
+    <div className="push-card tpl-design">
+      <div>
+        <strong>Tarifa por hora</strong>
+        <p className="hint">
+          Con ella se cotiza el desarrollo: precio = horas × tarifa, como en el Cotizador 2026. La IA estima las horas de cada ítem y tú las ajustas en el
+          editor. El cliente nunca ve la tarifa ni las horas.
+        </p>
+      </div>
+      <span className="actions actions--tight tpl-rates">
+        <span className="input tpl-rates__field">
+          <span className="input__prefix">$</span>
+          <MoneyInput value={cop} onChange={setCop} aria-label="Tarifa por hora en pesos" />
+          <span className="input__suffix">COP/h</span>
+        </span>
+        <span className="input tpl-rates__field">
+          <span className="input__prefix">USD</span>
+          <input type="number" min={1} step={0.5} value={usd} onChange={(e) => setUsd(e.target.value)} aria-label="Tarifa por hora en dólares" />
+          <span className="input__suffix">/h</span>
+        </span>
+        <button
+          className="btn btn--outline btn--sm"
+          disabled={busy || !changed || !(Number(cop) > 0) || !(Number(usd) > 0)}
+          onClick={() =>
+            run(async () => {
+              setData(await api<Rates>('PUT', 'proposal-templates/rates', { cop: Number(cop), usd: Number(usd) }));
+              toast('Tarifa guardada.');
+            })
+          }
+        >
+          Guardar
+        </button>
+      </span>
+    </div>
+  );
+}
+
 function DesignCard() {
   const { data, setData } = useApi<{ custom: boolean; updatedAt: string | null; size: number }>('proposal-templates/design');
   const input = useRef<HTMLInputElement>(null);

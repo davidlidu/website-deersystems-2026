@@ -549,6 +549,7 @@ interface GoogleStatus {
   email?: string;
   connectedAt?: string;
   missingScopes?: string[];
+  meetAuto?: { ok: boolean; error: string | null; at: string } | null;
   error?: string | null;
   redirectUri: string;
   driveFolder?: string | null;
@@ -586,6 +587,13 @@ function GoogleTab() {
               )}
             </p>
             {g.error && <p className="alert">{g.error}</p>}
+            {g.meetAuto && (
+              <p className={g.meetAuto.ok ? 'hint' : 'alert'}>
+                {g.meetAuto.ok
+                  ? `Grabación y transcripción automáticas de Meet: activas (última reunión creada ${formatDateTime(g.meetAuto.at)}).`
+                  : `La última reunión (${formatDateTime(g.meetAuto.at)}) se creó sin grabación automática: ${g.meetAuto.error}`}
+              </p>
+            )}
             {!!g.missingScopes?.length && (
               <p className="alert">
                 Faltan permisos: {g.missingScopes.map((s) => s.split('/').pop()).join(', ')}. Vuelve a conectar y acéptalos todos.

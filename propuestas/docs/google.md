@@ -11,6 +11,7 @@ La plataforma usa **una sola cuenta**: `ceo@deersystems.net`, con Business Stand
 | `drive.file` | Crear la carpeta del cliente y del proyecto, subir, compartir por enlace y exportar a PDF. Solo toca lo que el portal crea o lo que eliges en el selector |
 | `calendar.events` | Crear y cancelar reuniones con Meet; leer los eventos para la sincronización |
 | `meetings.space.readonly` | Leer las transcripciones de Meet |
+| `meetings.space.settings` | Activar la grabación y la transcripción automáticas en las reuniones que crea Partners (empiezan solas al iniciar la reunión) |
 
 Si una función nueva necesita un permiso que la conexión actual no tiene, la pantalla muestra **Faltan permisos** y pide reconectar. Por ejemplo, agendar con `calendar.events`, que reemplazó a `calendar.readonly`.
 

@@ -293,6 +293,21 @@ export function meetingOfTask(taskId: number): { id: number; title: string; star
 }
 
 /**
+ * Cancela una reunión que aún no ocurre: borra el evento de Calendar (Google avisa a los invitados), la reunión y su
+ * tarea del cronograma. Lo usan el botón «Cancelar» y el ajuste del plan con IA («quita las reuniones con el cliente»).
+ */
+export async function cancelMeeting(meetingId: number, v: Viewer): Promise<void> {
+  const m = get(meetingId);
+  if (!m || m.status !== 'programada') return;
+  if (m.event_id) await google.cancelCalendarEvent(m.event_id);
+  remove(m);
+  if (m.project_id) {
+    const a = actor(v);
+    db.logActivity({ projectId: m.project_id, actorKind: a.kind, actorName: a.name, type: 'meeting_cancelled', data: { title: m.title } });
+  }
+}
+
+/**
  * Mueve una reunión agendada a otra fecha y hora (misma duración e invitados): actualiza el evento de Calendar,
  * avisa a los invitados y la tarea del cronograma la sigue. Lo usa el ajuste del plan con IA.
  */
@@ -1563,17 +1578,10 @@ ${context}
       requireOwner(v);
       const m = visible(id, v);
       if (m.status !== 'programada') throw new HttpError(409, 'Solo se pueden cancelar reuniones que aún no ocurren.');
-      if (m.event_id) {
-        try {
-          await google.cancelCalendarEvent(m.event_id);
-        } catch (err) {
-          throw err instanceof google.GoogleError ? new HttpError(502, err.message) : err;
-        }
-      }
-      remove(m);
-      if (m.project_id) {
-        const a = actor(v);
-        db.logActivity({ projectId: m.project_id, actorKind: a.kind, actorName: a.name, type: 'meeting_cancelled', data: { title: m.title } });
+      try {
+        await cancelMeeting(m.id, v);
+      } catch (err) {
+        throw err instanceof google.GoogleError ? new HttpError(502, err.message) : err;
       }
       json(res, 200, { ok: true });
       return true;

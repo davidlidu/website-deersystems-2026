@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AiError, completeJson } from '../ai.ts';
+import { AiError, completeJson, estimateCost, type AiFile } from '../ai.ts';
 import { db as sqlite } from '../db.ts';
 import * as google from '../google.ts';
 import { HttpError, json, readJson } from '../http.ts';
@@ -8,7 +8,7 @@ import { requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 import { notify } from './notify.ts';
 import { attachmentsForAi, type AttachmentInfo } from './attachments.ts';
-import { draftWithAi } from './templates.ts';
+import { draftRequest, draftWithAi } from './templates.ts';
 
 /**
  * Solicitudes de cotización desde tu correo: cada 10 minutos se revisan los correos nuevos de la bandeja de Gmail
@@ -233,7 +233,14 @@ export function linkProposal(id: number, proposalId: number): void {
  * Borrador de propuesta con IA a partir de la solicitud: el correo completo (se vuelve a leer de Gmail para tener
  * los adjuntos) más sus adjuntos: PDF e imágenes los lee el modelo; de Word, Excel y PowerPoint se saca el texto.
  */
-async function draftFromRequest(r: Row, notes: string) {
+// El correo y sus adjuntos ya leídos, por solicitud: el costo estimado y la generación usan lo mismo sin volver a bajarlo.
+const prepared = new Map<string, { at: number; brief: string; files: AiFile[]; read: string[]; skipped: { name: string; reason: string }[] }>();
+
+async function prepare(r: Row, notes: string) {
+  const key = `${r.id}|${notes}`;
+  const hit = prepared.get(key);
+  if (hit && Date.now() - hit.at < 15 * 60_000) return hit;
+  for (const [k, v] of prepared) if (Date.now() - v.at > 15 * 60_000) prepared.delete(k);
   let text = r.body;
   let list: (AttachmentInfo & { attachmentId: string })[] = [];
   if (canRead()) {
@@ -256,9 +263,23 @@ async function draftFromRequest(r: Row, notes: string) {
   ]
     .filter(Boolean)
     .join('\n');
-  const draft = await draftWithAi(brief, { files: att.files, fromEmail: true });
+  const out = { at: Date.now(), brief, files: att.files, read: att.read, skipped: att.skipped };
+  prepared.set(key, out);
+  return out;
+}
+
+/** Costo estimado de generar la propuesta (antes de gastar): para que lo apruebes. */
+async function estimateRequest(r: Row, notes: string) {
+  const p = await prepare(r, notes);
+  const estimate = await estimateCost(draftRequest(p.brief, { files: p.files, fromEmail: true }), 7000);
+  return { estimate, attachments: { read: p.read, skipped: p.skipped } };
+}
+
+async function draftFromRequest(r: Row, notes: string) {
+  const p = await prepare(r, notes);
+  const draft = await draftWithAi(p.brief, { files: p.files, fromEmail: true });
   if (!draft.data.agency) draft.data.agency = r.company || r.from_name;
-  return { ...draft, attachments: { read: att.read, skipped: att.skipped } };
+  return { ...draft, attachments: { read: p.read, skipped: p.skipped } };
 }
 
 export function markReplied(id: number, proposalIds: number[]): void {
@@ -323,6 +344,17 @@ export async function handleInbox(route: string, id: number, req: IncomingMessag
       const status = ['nueva', 'en_proceso', 'respondida', 'descartada'].includes(String(body.status)) ? (body.status as RequestStatus) : r.status;
       sqlite.prepare('UPDATE quote_requests SET status = ? WHERE id = ?').run(status, r.id);
       json(res, 200, view(getRequest(r.id)!));
+      return true;
+    }
+    case 'POST quote-requests/:id/estimate': {
+      const r = getRequest(id);
+      if (!r) throw new HttpError(404, 'La solicitud no existe.');
+      const body = await readJson(req);
+      try {
+        json(res, 200, await estimateRequest(r, str(body.notes, 4000)));
+      } catch (err) {
+        throw err instanceof google.GoogleError ? new HttpError(502, err.message) : err;
+      }
       return true;
     }
     case 'POST quote-requests/:id/draft': {
