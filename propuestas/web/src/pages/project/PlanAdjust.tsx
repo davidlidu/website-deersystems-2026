@@ -22,7 +22,7 @@ interface Suggestion {
   preview: {
     updates: { id: number; title: string; kind: 'tarea' | 'reunion'; calendar: boolean; before: Snapshot; after: Snapshot; descriptionChanged: boolean; note: string | null; clash: boolean }[];
     creates: { title: string; phase: string; kind: 'tarea' | 'reunion'; side: Side; who?: string; startDate: string | null; dueDate: string | null }[];
-    deletes: { id: number; title: string; kind: 'tarea' | 'reunion' }[];
+    deletes: { id: number; title: string; kind: 'tarea' | 'reunion'; scheduled?: boolean }[];
   };
   changes: string[];
   warnings: string[];
@@ -222,9 +222,10 @@ function PlanAdjustDialog({ projectId, onClose, onApplied }: { projectId: number
                     ))}
                     {s.preview.deletes.map((d) => (
                       <li key={`d${d.id}`}>
-                        <span className="plan-adjust__tag plan-adjust__tag--del">Se elimina</span>
+                        <span className="plan-adjust__tag plan-adjust__tag--del">{d.scheduled ? 'Se cancela' : 'Se elimina'}</span>
                         <span>
                           <strong>{d.title}</strong>
+                          {d.scheduled && <small> · se borra de Calendar y Google avisa a los invitados</small>}
                         </span>
                       </li>
                     ))}

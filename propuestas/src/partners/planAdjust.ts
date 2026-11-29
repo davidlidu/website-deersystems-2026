@@ -6,7 +6,7 @@ import { actor, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 import { checkSlots } from './availability.ts';
 import { holidaysForAi } from './holidays.ts';
-import { meetingOfTask, moveMeeting } from './meetings.ts';
+import { cancelMeeting, meetingOfTask, moveMeeting } from './meetings.ts';
 import { peopleOf } from './people.ts';
 
 /**
@@ -150,8 +150,7 @@ export function normalizeOps(projectId: number, raw: Record<string, unknown>): {
     const t = tasks.get(id);
     if (!t || deletes.includes(id)) continue;
     if (t.status === 'completada') skipped.push(`«${t.title}» ya está completada: no se elimina.`);
-    else if (t.kind === 'reunion' && meetingOfTask(t.id)?.scheduled)
-      skipped.push(`«${t.title}» es una reunión agendada: cancélala desde Calendario de reuniones si ya no va.`);
+    // Una reunión agendada se cancela en Calendar al aplicar (Google avisa a los invitados).
     else deletes.push(id);
   }
   return { ops: { updates, creates, deletes }, skipped };
@@ -253,7 +252,7 @@ export function preview(projectId: number, ops: PlanOps, notes: Notes = new Map(
       };
     }),
     creates: ops.creates.map((c) => ({ ...c, phase: c.phaseId ? (phases.get(c.phaseId) ?? '') : c.phaseName, who: who(c.side, c.assigneeId, c.clientAssignee) })),
-    deletes: ops.deletes.map((id) => ({ id, title: tasks.get(id)!.title, kind: tasks.get(id)!.kind })),
+    deletes: ops.deletes.map((id) => ({ id, title: tasks.get(id)!.title, kind: tasks.get(id)!.kind, scheduled: !!meetingOfTask(id)?.scheduled })),
   };
 }
 
@@ -325,7 +324,7 @@ Reglas:
 - Cambia SOLO lo que se pide y lo que sea consecuencia directa (p. ej. correr las fechas siguientes de esa fase si se mueve una tarea).
 - ${weekdaysRule(allowWeekends)}
 - Reuniones: ocurren en un solo día (startDate = dueDate) y siempre en días hábiles (lunes a viernes). Si piden reprogramarlas "a partir de" una fecha, conserva el orden y el espaciado entre ellas, y la primera queda en esa fecha o el siguiente día hábil. "time" solo para las que tienen "agendadaEnCalendar"; conserva su hora salvo que pidan otra.
-- "deletes" solo si lo piden de forma explícita.
+- "deletes" solo si lo piden de forma explícita. Si piden quitar, eliminar o cancelar reuniones (p. ej. «quita las reuniones con el cliente»), pon en "deletes" el id de TODAS las tareas kind "reunion" que correspondan, también las que tienen "agendadaEnCalendar" (al aplicar se cancelan en Calendar y Google avisa a los invitados). No las conviertas en tareas ni cambies su fecha.
 - Responsables: "assigneeId" (cuenta del equipo de DeerSystems, null = DeerSystems/el orquestador) solo en tareas "deersystems"; "clientAssignee" (nombre de una persona del cliente, "" = el cliente en general) solo en tareas "cliente". Cámbialos solo si lo piden o si la instrucción reparte trabajo.
 - No incluyas precios ni valores en tareas.
 - "changes": entre 1 y 8 frases que expliquen qué cambiaste. Si la instrucción no se puede aplicar, no propongas cambios y explícalo en "changes".`,
@@ -352,6 +351,7 @@ export async function applyPlan(project: db.Project, raw: Record<string, unknown
   const errors = [...skipped];
   // Las reuniones agendadas se mueven con su evento de Calendar (después, fuera de la transacción).
   const moves: { meetingId: number; date: string; time: string; title: string | null; label: string }[] = [];
+  const cancels: { meetingId: number; title: string }[] = [];
   let applied = 0;
   db.transaction(() => {
     const newPhases = new Map<string, number>();
@@ -403,10 +403,24 @@ export async function applyPlan(project: db.Project, raw: Record<string, unknown
       applied++;
     }
     for (const id of ops.deletes) {
+      const m = meetingOfTask(id);
+      if (m?.scheduled) {
+        cancels.push({ meetingId: m.id, title: m.title });
+        continue;
+      }
       db.deleteTask(id);
       applied++;
     }
   });
+  // Reuniones agendadas que se quitan: se cancelan en Calendar (fuera de la transacción).
+  for (const c of cancels) {
+    try {
+      await cancelMeeting(c.meetingId, v);
+      applied++;
+    } catch (err) {
+      errors.push(`«${c.title}»: no se pudo cancelar en Calendar (${(err as Error).message}).`);
+    }
+  }
   // Si una reunión va al horario que deja otra que también se mueve, la primera vuelta puede chocar:
   // se reintenta mientras alguna avance, y lo que siga sin poder moverse se informa.
   let pending = moves;

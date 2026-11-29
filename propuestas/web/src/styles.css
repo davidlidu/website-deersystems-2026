@@ -9706,3 +9706,50 @@ ul.scope-history__reason {
   color: var(--mute);
   white-space: nowrap;
 }
+
+.estimate {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: rgba(5, 25, 35, 0.5);
+}
+
+.tpl-tasks {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  justify-items: start;
+}
+
+.tpl-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 220px) 92px auto;
+  gap: 6px;
+  width: 100%;
+  align-items: center;
+}
+
+.tpl-phase {
+  grid-template-columns: minmax(0, 220px) 140px minmax(0, 1fr) auto;
+}
+
+.tpl-task .input input,
+.tpl-task .input select {
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .tpl-task,
+  .tpl-phase {
+    grid-template-columns: minmax(0, 1fr) 92px auto;
+  }
+
+  .tpl-task > .input:nth-child(2),
+  .tpl-phase > .input:nth-child(2) {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
