@@ -3,6 +3,7 @@ import { accountSummary, docDate, formatDate, formatDateTime, formatMoney, PROJE
 import { Empty, ErrorBox, Link, Loading, PageHead, ProgressBar } from '../ui';
 import { InvoiceStatus } from './billing/InvoiceStatus';
 import { PayQr } from './PayQr';
+import { ClientDocs } from './ClientDocs';
 import { MyMeetings } from '../MyMeetings';
 
 /** Clientes agrupa dos vistas para el administrador: clientes y proyectos, y reuniones. */
@@ -207,6 +208,7 @@ function ClientHome({ me }: { me: Me }) {
         )}
       </section>
       <MyForms />
+      {me.client && <ClientDocs client clientId={me.client.id} clientName={me.client.name} clientEmail={null} projects={data!} />}
       {me.client && me.billing !== false && <MyAccount clientId={me.client.id} />}
       {history.length > 0 && (
         <section className="section">

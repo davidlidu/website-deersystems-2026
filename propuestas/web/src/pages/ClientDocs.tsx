@@ -6,7 +6,10 @@ import { pickFromDrive } from '../picker';
 /**
  * Documentación del cliente: contratos, RUT, documentos legales, presentaciones… Todo lo que es del cliente, en su
  * carpeta de Drive. Cada documento lleva una categoría y, si es de un proyecto, ese proyecto. Se pueden enviar por
- * correo como adjuntos. Solo el administrador la ve.
+ * correo como adjuntos.
+ *
+ * `client`: la misma sección en el espacio del cliente. Sube lo que se le pida y ve lo compartido (lo suyo y lo que
+ * DeerSystems marque como visible); no envía correos ni enlaza desde Drive.
  */
 
 interface Doc {
@@ -22,6 +25,9 @@ interface Doc {
   url: string;
   authorName: string;
   createdAt: string;
+  visibility: 'internal' | 'shared';
+  byClient: boolean;
+  canEdit: boolean;
 }
 
 type Category = 'contrato' | 'rut' | 'legal' | 'presentacion' | 'propuesta' | 'factura' | 'tecnico' | 'otro';
@@ -38,12 +44,27 @@ const CATEGORY: Record<Category, string> = {
 };
 const CATS = Object.keys(CATEGORY) as Category[];
 
-export function ClientDocs({ clientId, clientName, clientEmail, projects }: { clientId: number; clientName: string; clientEmail: string | null; projects: ProjectSummary[] }) {
+export function ClientDocs({
+  clientId,
+  clientName,
+  clientEmail,
+  projects,
+  client = false,
+}: {
+  clientId: number;
+  clientName: string;
+  clientEmail: string | null;
+  projects: Pick<ProjectSummary, 'id' | 'name'>[];
+  /** Vista del cliente, en su espacio. */
+  client?: boolean;
+}) {
   const { data, error, loading, reload, setData } = useApi<Doc[]>(`clients/${clientId}/documents`);
   const [cat, setCat] = useState<Category | 'todas'>('todas');
   const [proj, setProj] = useState<string>('todos');
   const [newCat, setNewCat] = useState<Category>('contrato');
   const [newProj, setNewProj] = useState('');
+  // Lo que subes tú: por defecto solo para ti; marca para que el cliente también lo vea.
+  const [newShared, setNewShared] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -58,7 +79,7 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
     (d) => (cat === 'todas' || d.category === cat) && (proj === 'todos' || (proj === 'general' ? !d.projectId : String(d.projectId) === proj)),
   );
   const replace = (d: Doc) => setData(docs.map((x) => (x.id === d.id ? d : x)));
-  const params = () => ({ category: newCat, ...(newProj ? { projectId: newProj } : {}) });
+  const params = () => ({ category: newCat, ...(newProj ? { projectId: newProj } : {}), ...(!client && newShared ? { visibility: 'shared' } : {}) });
 
   const uploadFiles = (files: FileList | null) => {
     if (!files?.length) return;
@@ -73,7 +94,15 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
         setUploading(null);
         if (added.length) setData([...added.reverse(), ...docs]);
       }
-      toast(added.length === 1 ? 'Documento guardado en su carpeta de Drive.' : `${added.length} documentos guardados en su carpeta de Drive.`);
+      toast(
+        client
+          ? added.length === 1
+            ? 'Documento enviado a DeerSystems.'
+            : `${added.length} documentos enviados a DeerSystems.`
+          : added.length === 1
+            ? 'Documento guardado en su carpeta de Drive.'
+            : `${added.length} documentos guardados en su carpeta de Drive.`,
+      );
     });
   };
 
@@ -89,9 +118,11 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
   const patch = (d: Doc, body: Record<string, unknown>) => run(async () => replace(await api<Doc>('PATCH', `client-documents/${d.id}`, body)));
 
   const remove = (d: Doc) => {
-    const msg = d.linked
-      ? `¿Quitar «${d.name}» de la documentación? Sigue en tu Drive.`
-      : `¿Quitar «${d.name}»? Va a la papelera de Drive (se puede recuperar por 30 días).`;
+    const msg = client
+      ? `¿Quitar «${d.name}»?`
+      : d.linked
+        ? `¿Quitar «${d.name}» de la documentación? Sigue en tu Drive.`
+        : `¿Quitar «${d.name}»? Va a la papelera de Drive (se puede recuperar por 30 días).`;
     if (!confirm(msg)) return;
     run(async () => {
       await api('DELETE', `client-documents/${d.id}`);
@@ -108,10 +139,17 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
         <h2>Documentación</h2>
         <span className="mono">{docs.length}</span>
       </div>
-      <p className="hint">
-        Contratos, RUT, documentos legales, presentaciones y todo lo que es del cliente. Se guardan en su carpeta de Drive (DeerSystems Partners /{' '}
-        {clientName} / Documentación) y solo tú los ves aquí.
-      </p>
+      {client ? (
+        <p className="hint">
+          Sube aquí los documentos que te pidamos (RUT, cámara de comercio, contratos firmados, accesos, logos…). Aquí también encuentras los que DeerSystems
+          comparte contigo.
+        </p>
+      ) : (
+        <p className="hint">
+          Contratos, RUT, documentos legales, presentaciones y todo lo que es del cliente. Se guardan en su carpeta de Drive (DeerSystems Partners /{' '}
+          {clientName} / Documentación). El cliente también entra aquí desde su espacio: ve lo que él sube y lo que marques como visible para él.
+        </p>
+      )}
 
       <div className="card cdocs-add">
         <label className="field">
@@ -143,10 +181,17 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
           <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => input.current?.click()}>
             {uploading ?? '⬆ Subir archivos'}
           </button>
-          <button className="btn btn--outline btn--sm" disabled={busy} onClick={fromDrive}>
-            📁 Desde mi Drive
-          </button>
+          {!client && (
+            <button className="btn btn--outline btn--sm" disabled={busy} onClick={fromDrive}>
+              📁 Desde mi Drive
+            </button>
+          )}
         </span>
+        {!client && (
+          <label className="check cdocs-add__share">
+            <input type="checkbox" checked={newShared} onChange={(e) => setNewShared(e.target.checked)} /> Visible para el cliente
+          </label>
+        )}
         <input ref={input} type="file" multiple hidden onChange={(e) => (uploadFiles(e.target.files), (e.target.value = ''))} />
       </div>
 
@@ -172,7 +217,7 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
             </select>
           </span>
         )}
-        {picked.length > 0 && (
+        {!client && picked.length > 0 && (
           <button className="btn btn--primary btn--sm" onClick={() => setSending(true)}>
             ✉ Enviar por correo ({picked.length})
           </button>
@@ -182,22 +227,35 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
       {rows.length ? (
         <div className="table card cdocs">
           {rows.map((d) => (
-            <div key={d.id} className="table__row cdoc">
-              <label className="check cdoc__pick" title="Elegir para enviar por correo">
-                <input type="checkbox" checked={picked.includes(d.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, d.id] : picked.filter((x) => x !== d.id))} />
-              </label>
+            <div key={d.id} className={`table__row cdoc${client ? ' cdoc--client' : ''}`}>
+              {!client && (
+                <label className="check cdoc__pick" title="Elegir para enviar por correo">
+                  <input type="checkbox" checked={picked.includes(d.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, d.id] : picked.filter((x) => x !== d.id))} />
+                </label>
+              )}
               <span className="cdoc__main">
                 <a href={d.url} target="_blank" rel="noopener">
                   <strong>{d.name}</strong>
                 </a>
                 <small>
-                  {formatDateTime(d.createdAt)} · {d.authorName}
+                  {formatDateTime(d.createdAt)} · {client ? (d.byClient ? `subido por ${d.authorName}` : 'compartido por DeerSystems') : d.authorName}
                   {d.size ? ` · ${formatSize(d.size)}` : ''}
-                  {d.linked ? ' · enlazado de tu Drive' : ''}
+                  {!client && d.linked ? ' · enlazado de tu Drive' : ''}
                 </small>
+                {!client && (
+                  <span className="cdoc__tags">
+                    {d.byClient ? (
+                      <span className="tag tag--warn">Subido por el cliente</span>
+                    ) : (
+                      <label className="check" title="Si está marcado, el cliente lo ve en su espacio">
+                        <input type="checkbox" checked={d.visibility === 'shared'} onChange={(e) => patch(d, { visibility: e.target.checked ? 'shared' : 'internal' })} /> El cliente lo ve
+                      </label>
+                    )}
+                  </span>
+                )}
               </span>
               <span className="input input--chip">
-                <select value={d.category} aria-label="Categoría" onChange={(e) => patch(d, { category: e.target.value })}>
+                <select value={d.category} aria-label="Categoría" disabled={!d.canEdit} onChange={(e) => patch(d, { category: e.target.value })}>
                   {CATS.map((c) => (
                     <option key={c} value={c}>
                       {CATEGORY[c]}
@@ -206,7 +264,7 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
                 </select>
               </span>
               <span className="input input--chip">
-                <select value={d.projectId ?? ''} aria-label="Proyecto" onChange={(e) => patch(d, { projectId: e.target.value ? Number(e.target.value) : null })}>
+                <select value={d.projectId ?? ''} aria-label="Proyecto" disabled={!d.canEdit} onChange={(e) => patch(d, { projectId: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">General del cliente</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -219,18 +277,28 @@ export function ClientDocs({ clientId, clientName, clientEmail, projects }: { cl
                 <a className="btn btn--outline btn--xs" href={`/api/client-documents/${d.id}/download`}>
                   Descargar
                 </a>
-                <button className="btn btn--outline btn--xs" onClick={() => (setPicked([d.id]), setSending(true))}>
-                  Enviar
-                </button>
-                <button className="btn btn--outline btn--xs btn--danger" disabled={busy} onClick={() => remove(d)}>
-                  Quitar
-                </button>
+                {!client && (
+                  <button className="btn btn--outline btn--xs" onClick={() => (setPicked([d.id]), setSending(true))}>
+                    Enviar
+                  </button>
+                )}
+                {d.canEdit && (
+                  <button className="btn btn--outline btn--xs btn--danger" disabled={busy} onClick={() => remove(d)}>
+                    Quitar
+                  </button>
+                )}
               </span>
             </div>
           ))}
         </div>
       ) : (
-        <Empty>{docs.length ? 'No hay documentos con este filtro.' : 'Aún no hay documentos de este cliente. Súbelos o enlázalos desde tu Drive.'}</Empty>
+        <Empty>
+          {docs.length
+            ? 'No hay documentos con este filtro.'
+            : client
+              ? 'Aún no hay documentos. Cuando te pidamos uno, súbelo aquí.'
+              : 'Aún no hay documentos de este cliente. Súbelos o enlázalos desde tu Drive.'}
+        </Empty>
       )}
 
       {sending && (

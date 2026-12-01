@@ -8,12 +8,17 @@ import { brandedMessage } from '../mail.ts';
 import type { Viewer } from './auth.ts';
 import { actor, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
+import { notify } from './notify.ts';
 
 /**
  * Documentación del cliente: contratos, RUT, cámara de comercio, documentos legales, presentaciones… Todo lo que es del
  * cliente y no de una tarea. Se guarda en su carpeta de Drive (DeerSystems Partners / Cliente / Documentación) o se
  * enlaza desde tu Drive con el selector. Cada documento tiene una categoría y, si es de un proyecto, ese proyecto.
- * Solo el administrador lo ve y lo maneja; se puede enviar por correo como adjunto.
+ * Se puede enviar por correo como adjunto.
+ *
+ * Quién ve qué: el administrador, todo. El cliente entra a la misma sección desde su espacio: sube lo que se le pida
+ * (queda compartido y te llega el aviso) y ve solo lo compartido (lo suyo y lo que tú marques como visible para él).
+ * El equipo de DeerSystems no la ve.
  */
 
 export const CATEGORIES = ['contrato', 'rut', 'legal', 'presentacion', 'propuesta', 'factura', 'tecnico', 'otro'] as const;
@@ -38,6 +43,16 @@ sqlite.exec(`
   );
   CREATE INDEX IF NOT EXISTS client_documents_client ON client_documents(client_id, id);
 `);
+// Visibilidad (internal = solo tú; shared = también el cliente) y quién lo subió (para que el cliente maneje lo suyo).
+for (const [col, def] of [
+  ['visibility', "TEXT NOT NULL DEFAULT 'internal'"],
+  ['author_kind', "TEXT NOT NULL DEFAULT 'owner'"],
+  ['author_account', 'INTEGER'],
+] as const) {
+  if (!(sqlite.prepare('PRAGMA table_info(client_documents)').all() as { name: string }[]).some((c) => c.name === col)) {
+    sqlite.exec(`ALTER TABLE client_documents ADD COLUMN ${col} ${def}`);
+  }
+}
 
 interface Row {
   id: number;
@@ -54,6 +69,9 @@ interface Row {
   author_name: string;
   created_at: string;
   updated_at: string;
+  visibility: 'internal' | 'shared';
+  author_kind: 'owner' | 'client';
+  author_account: number | null;
 }
 
 const MAX_FILE = 50 * 1024 * 1024;
@@ -64,7 +82,33 @@ const category = (v: unknown): Category => (CATEGORIES.includes(v as Category) ?
 const get = (id: number) => sqlite.prepare('SELECT * FROM client_documents WHERE id = ?').get(id) as unknown as Row | undefined;
 const driveError = (err: unknown) => (err instanceof google.GoogleError ? new HttpError(502, err.message) : (err as Error));
 
-function view(r: Row) {
+const isOwner = (v: Viewer) => v.kind === 'owner';
+/** El cliente que entra a su propio espacio (las personas limitadas solo ven los documentos de sus proyectos). */
+const ownClient = (v: Viewer, clientId: number) => v.kind === 'client' && v.clientId === clientId;
+const mine = (v: Viewer, r: Row) => v.kind === 'client' && r.author_kind === 'client' && r.author_account === v.account.id;
+
+/** Puede ver el documento: tú, siempre; el cliente, si es suyo y está compartido (y, si es limitado, de sus proyectos). */
+function sees(v: Viewer, r: Row): boolean {
+  if (isOwner(v)) return true;
+  if (!ownClient(v, r.client_id) || r.visibility !== 'shared' || v.kind !== 'client') return false;
+  return !r.project_id || !v.projects || v.projects.has(r.project_id);
+}
+
+function visibleDoc(id: number, v: Viewer): Row {
+  const r = get(id);
+  if (!r || !sees(v, r)) throw new HttpError(404, 'El documento no existe.');
+  return r;
+}
+
+/** El cliente de la ruta: tú, cualquiera; el cliente, solo el suyo. */
+function clientFor(id: number, v: Viewer): db.Client {
+  if (!isOwner(v) && !ownClient(v, id)) throw new HttpError(404, 'El cliente no existe.');
+  const c = db.getClient(id);
+  if (!c) throw new HttpError(404, 'El cliente no existe.');
+  return c;
+}
+
+function view(r: Row, v: Viewer) {
   return {
     id: r.id,
     clientId: r.client_id,
@@ -76,18 +120,23 @@ function view(r: Row) {
     mime: r.mime,
     size: r.size,
     linked: !!r.linked,
-    url: r.drive_url ?? google.fileUrl(r.drive_file_id),
+    // El cliente no tiene acceso a tu Drive: abre el documento a través del portal.
+    url: isOwner(v) ? (r.drive_url ?? google.fileUrl(r.drive_file_id)) : `/api/client-documents/${r.id}/download`,
     authorName: r.author_name,
     createdAt: r.created_at,
+    visibility: r.visibility,
+    byClient: r.author_kind === 'client',
+    canEdit: isOwner(v) || mine(v, r),
   };
 }
 
 /** El proyecto, si es de este cliente; null = documento general del cliente. */
-function projectOf(clientId: number, v: unknown): number | null {
+function projectOf(clientId: number, v: unknown, viewer?: Viewer): number | null {
   const id = Number(v);
   if (!id) return null;
   const p = db.getProject(id);
   if (!p || p.client_id !== clientId) throw new HttpError(400, 'Ese proyecto no es de este cliente.');
+  if (viewer?.kind === 'client' && viewer.projects && !viewer.projects.has(p.id)) throw new HttpError(400, 'Ese proyecto no es de este cliente.');
   return p.id;
 }
 
@@ -111,22 +160,21 @@ export async function handleClientDocs(route: string, id: number, req: IncomingM
   if (!route.includes('documents')) return false;
   switch (route) {
     case 'GET clients/:id/documents': {
-      requireOwner(v);
-      if (!db.getClient(id)) throw new HttpError(404, 'El cliente no existe.');
-      const rows = sqlite.prepare('SELECT * FROM client_documents WHERE client_id = ? ORDER BY created_at DESC, id DESC').all(id) as unknown as Row[];
-      json(res, 200, rows.map(view));
+      const client = clientFor(id, v);
+      const rows = sqlite.prepare('SELECT * FROM client_documents WHERE client_id = ? ORDER BY created_at DESC, id DESC').all(client.id) as unknown as Row[];
+      json(res, 200, rows.filter((r) => sees(v, r)).map((r) => view(r, v)));
       return true;
     }
 
     // Subir un archivo: va a la carpeta «Documentación» del cliente en Drive.
     case 'POST clients/:id/documents': {
-      requireOwner(v);
-      const client = db.getClient(id);
-      if (!client) throw new HttpError(404, 'El cliente no existe.');
+      const client = clientFor(id, v);
       if (!google.connectionStatus().connected) throw new HttpError(503, 'Los documentos se guardan en Google Drive, que aún no está conectado.');
       const name = (url.searchParams.get('filename') ?? '').trim().replace(/[\\/]/g, '-').slice(0, 200);
       if (!name) throw new HttpError(400, 'Falta el nombre del archivo.');
-      const projectId = projectOf(client.id, url.searchParams.get('projectId'));
+      const projectId = projectOf(client.id, url.searchParams.get('projectId'), v);
+      // Lo que sube el cliente queda compartido (lo ve él y tú); lo tuyo, como lo marques.
+      const visibility = v.kind === 'client' || url.searchParams.get('visibility') === 'shared' ? 'shared' : 'internal';
       const data = await readBody(req, MAX_FILE);
       if (!data.length) throw new HttpError(400, 'El archivo está vacío.');
       const declared = String(req.headers['content-type'] ?? '').split(';')[0].trim();
@@ -140,11 +188,36 @@ export async function handleClientDocs(route: string, id: number, req: IncomingM
       const t = now();
       const r = sqlite
         .prepare(
-          `INSERT INTO client_documents (client_id, project_id, category, name, note, drive_file_id, drive_url, mime, size, linked, author_name, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+          `INSERT INTO client_documents (client_id, project_id, category, name, note, drive_file_id, drive_url, mime, size, linked, author_name, created_at, updated_at, visibility, author_kind, author_account)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(client.id, projectId, category(url.searchParams.get('category')), name, str(url.searchParams.get('note'), 300), file.id, file.webViewLink ?? null, mime, data.length, actor(v).name, t, t);
-      json(res, 201, view(get(Number(r.lastInsertRowid))!));
+        .run(
+          client.id,
+          projectId,
+          category(url.searchParams.get('category')),
+          name,
+          str(url.searchParams.get('note'), 300),
+          file.id,
+          file.webViewLink ?? null,
+          mime,
+          data.length,
+          actor(v).name,
+          t,
+          t,
+          visibility,
+          v.kind === 'client' ? 'client' : 'owner',
+          v.kind === 'client' ? v.account.id : null,
+        );
+      if (v.kind === 'client') {
+        notify('client_document', {
+          actor: v,
+          projectId,
+          title: `${v.name} subió «${name}» a la documentación`,
+          body: client.name,
+          path: `/clientes/${client.id}?tab=documentos`,
+        });
+      }
+      json(res, 201, view(get(Number(r.lastInsertRowid))!, v));
       return true;
     }
 
@@ -172,7 +245,8 @@ export async function handleClientDocs(route: string, id: number, req: IncomingM
              VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, 1, ?, ?, ?)`,
           )
           .run(client.id, projectId, category(body.category), m.name || 'Documento de Drive', m.id ?? fid, m.webViewLink ?? null, m.mimeType ?? 'application/octet-stream', Number(m.size) || 0, actor(v).name, t, t);
-        out.push(view(get(Number(r.lastInsertRowid))!));
+        if (body.visibility === 'shared') sqlite.prepare("UPDATE client_documents SET visibility = 'shared' WHERE id = ?").run(Number(r.lastInsertRowid));
+        out.push(view(get(Number(r.lastInsertRowid))!, v));
       }
       json(res, 201, out);
       return true;
@@ -180,28 +254,28 @@ export async function handleClientDocs(route: string, id: number, req: IncomingM
 
     // Cambiar la categoría, el proyecto, el nombre o la nota.
     case 'PATCH client-documents/:id': {
-      requireOwner(v);
-      const r = get(id);
-      if (!r) throw new HttpError(404, 'El documento no existe.');
+      const r = visibleDoc(id, v);
+      if (!isOwner(v) && !mine(v, r)) throw new HttpError(403, 'Solo puedes cambiar los documentos que subiste.');
       const body = await readJson(req);
       const next = {
         category: body.category !== undefined ? category(body.category) : r.category,
-        project_id: body.projectId !== undefined ? projectOf(r.client_id, body.projectId) : r.project_id,
+        project_id: body.projectId !== undefined ? projectOf(r.client_id, body.projectId, v) : r.project_id,
+        // Solo tú decides qué ve el cliente (lo que él sube siempre lo ve).
+        visibility: isOwner(v) && (body.visibility === 'shared' || body.visibility === 'internal') && r.author_kind !== 'client' ? body.visibility : r.visibility,
         name: typeof body.name === 'string' && body.name.trim() ? str(body.name, 200) : r.name,
         note: typeof body.note === 'string' ? str(body.note, 300) : r.note,
       };
       sqlite
-        .prepare('UPDATE client_documents SET category = ?, project_id = ?, name = ?, note = ?, updated_at = ? WHERE id = ?')
-        .run(next.category, next.project_id, next.name, next.note, now(), r.id);
-      json(res, 200, view(get(r.id)!));
+        .prepare('UPDATE client_documents SET category = ?, project_id = ?, name = ?, note = ?, visibility = ?, updated_at = ? WHERE id = ?')
+        .run(next.category, next.project_id, next.name, next.note, next.visibility, now(), r.id);
+      json(res, 200, view(get(r.id)!, v));
       return true;
     }
 
     // Quitar: lo subido va a la papelera de Drive (se recupera por 30 días); lo enlazado sigue en tu Drive.
     case 'DELETE client-documents/:id': {
-      requireOwner(v);
-      const r = get(id);
-      if (!r) throw new HttpError(404, 'El documento no existe.');
+      const r = visibleDoc(id, v);
+      if (!isOwner(v) && !mine(v, r)) throw new HttpError(403, 'Solo puedes quitar los documentos que subiste.');
       if (!r.linked) {
         try {
           await google.trashFile(r.drive_file_id);
@@ -215,9 +289,7 @@ export async function handleClientDocs(route: string, id: number, req: IncomingM
     }
 
     case 'GET client-documents/:id/download': {
-      requireOwner(v);
-      const r = get(id);
-      if (!r) throw new HttpError(404, 'El documento no existe.');
+      const r = visibleDoc(id, v);
       const native = google.isGoogleNative(r.mime);
       let d: Response;
       try {

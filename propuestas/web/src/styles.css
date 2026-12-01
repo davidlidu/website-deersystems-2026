@@ -9827,3 +9827,19 @@ ul.scope-history__reason {
     grid-column: 2;
   }
 }
+
+.cdocs-add__share {
+  flex-basis: 100%;
+  font-size: 0.86rem;
+}
+
+.cdoc__tags {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+}
+
+.cdoc--client {
+  grid-template-columns: minmax(0, 1fr) 190px 190px auto;
+}
