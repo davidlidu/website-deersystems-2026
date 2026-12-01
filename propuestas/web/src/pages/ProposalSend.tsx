@@ -35,6 +35,8 @@ export interface ReplyTo {
   to: string;
   name: string;
   subject: string;
+  /** Los demás del hilo (Para y CC del correo): van con copia, marcados por defecto. */
+  participants?: { email: string; name: string }[];
 }
 
 export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { proposals: ProposalRow[]; onSent: () => void; onClose: () => void; reply?: ReplyTo }) {
@@ -44,6 +46,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   const many = proposals.length > 1;
   const [to, setTo] = useState(reply?.to ?? '');
   const [name, setName] = useState(reply?.name ?? '');
+  const [cc, setCc] = useState<string[]>(reply?.participants?.map((p) => p.email) ?? []);
   const [subject, setSubject] = useState(
     reply ? (/^re:/i.test(reply.subject) ? reply.subject : `Re: ${reply.subject}`) : many ? `${proposals.length} propuestas de DeerSystems para tu empresa` : `Tu propuesta: ${proposals[0].title || proposals[0].slug}`,
   );
@@ -58,7 +61,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
     toInput.current?.focus();
   }, []);
 
-  const payload = () => ({ to, name, subject, message, requestId: reply?.requestId ?? null, items: items.map(({ id, title, note }) => ({ id, title, note })) });
+  const payload = () => ({ to, cc, name, subject, message, requestId: reply?.requestId ?? null, items: items.map(({ id, title, note }) => ({ id, title, note })) });
   const paused = items.filter((i) => !i.active);
 
   // Al elegir el correo de un cliente conocido, el saludo usa su contacto.
@@ -114,6 +117,12 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                 <small>Para</small>
                 {to || '—'}
               </span>
+              {cc.length > 0 && (
+                <span>
+                  <small>CC</small>
+                  {cc.join(', ')}
+                </span>
+              )}
               <span>
                 <small>Asunto</small>
                 {subject}
@@ -155,6 +164,32 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                     ))}
                 </datalist>
               </label>
+              {!!reply?.participants?.length && (
+                <div className="field field--wide">
+                  <span className="field__label">
+                    Con copia: los demás del correo ({cc.length} de {reply.participants.length})
+                    <button
+                      type="button"
+                      className="linklike"
+                      onClick={() => setCc(cc.length === reply.participants!.length ? [] : reply.participants!.map((p) => p.email))}
+                    >
+                      {cc.length === reply.participants.length ? 'Quitar todos' : 'Responder a todos'}
+                    </button>
+                  </span>
+                  <div className="mail-cc">
+                    {reply.participants.map((p) => (
+                      <label key={p.email} className="check">
+                        <input
+                          type="checkbox"
+                          checked={cc.includes(p.email)}
+                          onChange={(e) => setCc(e.target.checked ? [...cc, p.email] : cc.filter((x) => x !== p.email))}
+                        />{' '}
+                        {p.name ? `${p.name} <${p.email}>` : p.email}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
               <label className="field">
                 <span className="field__label">Nombre para el saludo</span>
                 <span className="input">

@@ -3,6 +3,7 @@ import { api, formatDateTime, timeAgo, useApi, useLocation } from '../lib';
 import { Empty, ErrorBox, Loading, useAction, useToast } from '../ui';
 import type { ProposalRow } from './Proposals';
 import { EstimateBox, type Estimate, type TemplateData } from './ProposalTemplates';
+import { pickFromDrive } from '../picker';
 import { SendProposalsDialog, type ReplyTo } from './ProposalSend';
 
 /**
@@ -28,6 +29,10 @@ export interface QuoteRequest {
   gmailUrl: string;
   knownClient: string | null;
   attachments: { name: string; mimeType: string; size: number }[];
+  /** Los demás del hilo (Para y CC): al responder van con copia. */
+  participants: { email: string; name: string }[];
+  /** Archivos de tu Drive adjuntados a la solicitud (la IA los lee con el correo). */
+  driveFiles: { id: string; name: string; mimeType: string; size: number }[];
   body?: string;
 }
 
@@ -251,15 +256,19 @@ export function QuoteRequests({
           proposals={proposals}
           onClose={() => setChoosing(null)}
           onChosen={(list) => {
-            setReplying({ r: choosing, proposals: list });
+            const r = choosing;
             setChoosing(null);
+            // Se lee la solicitud completa: trae los participantes del hilo (en solicitudes de antes, los busca en Gmail).
+            api<Request>('GET', `quote-requests/${r.id}`)
+              .then((full) => setReplying({ r: { ...r, participants: full.participants ?? [] }, proposals: list }))
+              .catch(() => setReplying({ r, proposals: list }));
           }}
         />
       )}
       {replying && (
         <SendProposalsDialog
           proposals={replying.proposals}
-          reply={{ requestId: replying.r.id, to: replying.r.fromEmail, name: replying.r.contact || replying.r.fromName, subject: replying.r.subject } satisfies ReplyTo}
+          reply={{ requestId: replying.r.id, to: replying.r.fromEmail, name: replying.r.contact || replying.r.fromName, subject: replying.r.subject, participants: replying.r.participants } satisfies ReplyTo}
           onSent={() => {
             reload();
             onReplied();
@@ -281,7 +290,24 @@ function CreateProposal({ request, onClose, onDone }: { request: Request; onClos
   const [estimate, setEstimate] = useState<{ estimate: Estimate; attachments: { read: string[]; skipped: { name: string; reason: string }[] } } | null>(null);
   const { busy, run } = useAction();
   useEffect(() => ref.current?.showModal(), []);
+  const [drive, setDrive] = useState(request.driveFiles ?? []);
   const files = request.attachments;
+  const toast = useToast();
+  const addFromDrive = () =>
+    run(async () => {
+      const picked = await pickFromDrive();
+      if (!picked.length) return;
+      const r = await api<Request>('POST', `quote-requests/${request.id}/drive`, { add: picked.map((f) => f.id) });
+      setDrive(r.driveFiles);
+      setEstimate(null);
+      toast(`${picked.length} archivo(s) de Drive adjuntado(s).`);
+    });
+  const removeDrive = (fid: string) =>
+    run(async () => {
+      const r = await api<Request>('POST', `quote-requests/${request.id}/drive`, { remove: fid });
+      setDrive(r.driveFiles);
+      setEstimate(null);
+    });
   return (
     <dialog ref={ref} className="modal" onClose={onClose} onClick={(e) => e.target === e.currentTarget && !busy && ref.current?.close()}>
       <div className="modal__in">
@@ -299,15 +325,29 @@ function CreateProposal({ request, onClose, onDone }: { request: Request; onClos
               La IA lee el correo completo{files.length ? ' y sus adjuntos' : ''} y arma la propuesta como el Cotizador 2026: las actividades con sus horas
               (las del correo, tal cual), las fases del cronograma y el valor (horas × tu tarifa). Antes de generarla ves cuánto cuesta.
             </p>
-            {files.length > 0 && (
+            {(files.length > 0 || drive.length > 0) && (
               <ul className="qreq__reqs">
                 {files.map((a, i) => (
                   <li key={i}>
                     📎 {a.name} <span className="hint">({Math.max(1, Math.round(a.size / 1024))} KB)</span>
                   </li>
                 ))}
+                {drive.map((f) => (
+                  <li key={f.id}>
+                    📁 {f.name} <span className="hint">(Drive)</span>{' '}
+                    <button type="button" className="linklike" disabled={busy} onClick={() => removeDrive(f.id)}>
+                      quitar
+                    </button>
+                  </li>
+                ))}
               </ul>
             )}
+            <button type="button" className="btn btn--outline btn--xs" disabled={busy} onClick={addFromDrive}>
+              📁 Adjuntar desde Drive
+            </button>
+            <p className="hint">
+              ¿El cliente compartió un enlace de Drive (un diseño, un brief, una hoja)? Elígelo aquí: la IA no abre enlaces, pero sí lee lo que adjuntes.
+            </p>
             <label className="field field--wide">
               <span className="field__label">Indicaciones para la IA (opcional)</span>
               <span className="input">

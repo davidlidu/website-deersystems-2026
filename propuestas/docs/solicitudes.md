@@ -9,7 +9,8 @@ Partners revisa tu bandeja de Gmail y la IA marca los correos en los que alguien
    Se procesan hasta 12 correos nuevos por ronda. Los remitentes automáticos (no-reply, mailer-daemon y parecidos) se descartan sin pasar por la IA.
 2. **Clasificación.** La IA, con el perfil `propuestas` (solo proveedores privados), decide si el correo es una solicitud de cotización. Si lo es, extrae la empresa, el contacto, el servicio, un resumen y la lista de requerimientos. Si la IA falla, la ronda se detiene y ese correo se reintenta en la siguiente.
 3. **Aviso.** Por cada solicitud llega el aviso `quote_request` a la app y por push, con un enlace a *Propuestas → Solicitudes del correo*. Este aviso nunca se manda por correo.
-4. **Respuesta.** En la solicitud usas **Responder con propuesta**, eliges una o varias propuestas publicadas y revisas el correo. Sale desde tu Gmail como respuesta en el mismo hilo: el asunto lleva «Re:», va con el `threadId` y lleva las cabeceras `In-Reply-To` y `References`. La solicitud queda como *Respondida*, con las propuestas enviadas.
+4. **Respuesta.** Va a quien escribió y, **con copia**, a los demás del correo (Para y CC del original, sin tu cuenta): vienen marcados y puedes desmarcar a quien no deba recibirla («Quitar todos» / «Responder a todos»).
+    En la solicitud usas **Responder con propuesta**, eliges una o varias propuestas publicadas y revisas el correo. Sale desde tu Gmail como respuesta en el mismo hilo: el asunto lleva «Re:», va con el `threadId` y lleva las cabeceras `In-Reply-To` y `References`. La solicitud queda como *Respondida*, con las propuestas enviadas.
 
 Los correos que la IA marca como «no es cotización» se borran a los 30 días. Solo se guardan para no volver a revisarlos.
 
@@ -44,6 +45,10 @@ Igual que en el Cotizador 2026, el desarrollo se cotiza por horas: **precio = ho
 3. Lo recurrente (servidor, IA por uso, soporte) toma el precio de tus plantillas si hay uno equivalente en la misma moneda; si no, queda en 0.
 
 El cliente nunca ve la tarifa ni las horas: solo los totales.
+
+### Adjuntar desde Drive
+
+Si el cliente compartió un enlace de Drive (un diseño, un brief, una hoja), la IA no lo abre: en **Crear propuesta → 📁 Adjuntar desde Drive** eliges el archivo con el selector de Google y queda con la solicitud. Con el permiso `drive.file`, Partners solo puede leer lo que elijas ahí. Los Documentos y Presentaciones de Google se leen como texto y las Hojas como CSV; los demás archivos siguen las reglas de los adjuntos (abajo). Se pueden quitar desde el mismo cuadro.
 
 ### Adjuntos
 
