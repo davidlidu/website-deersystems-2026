@@ -245,6 +245,19 @@ export async function handleWork(route: string, id: number, req: IncomingMessage
     }
 
     // ── Notas, comentarios y avances
+    // Notas internas (solo el equipo) de las tareas y del proyecto: para el PDF del plan «con notas internas».
+    case 'GET projects/:id/internal-notes': {
+      requireStaff(v);
+      const project = visibleProject(id, v);
+      const notes = db.listNotes(project.id, { internal: true }).filter((n) => n.visibility === 'internal');
+      json(
+        res,
+        200,
+        notes.map((n) => ({ id: n.id, taskId: n.task_id, kind: n.kind, author: n.author_name, createdAt: n.created_at, body: n.body })),
+      );
+      return true;
+    }
+
     case 'GET projects/:id/notes': {
       const project = visibleProject(id, v);
       const url = new URL(req.url ?? '/', 'http://x');
