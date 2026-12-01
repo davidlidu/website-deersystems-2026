@@ -72,20 +72,27 @@ TRAYECTORIA = {
 
 # role -> (type, etiqueta del menú)
 ROLES = {
-    "portada":      ("cover",    "Portada"),
-    "contexto":     ("split",    "Contexto y objetivo"),
-    "alternativas": ("cards",    "Alternativas"),
-    "alcance":      ("cards",    "Alcance general"),
-    "detalle":      ("table",    "Detalle"),
-    "comparativo":  ("table",    "Comparativo"),
-    "inversion":    ("pricing",  "Inversión y pago"),
-    "pagos":        ("schedule", "Plan de pagos"),
-    "medios":       ("methods",  "Medios de pago"),
-    "cronograma":   ("timeline", "Cronograma"),
-    "requisitos":   ("twocol",   "Requisitos y exclusiones"),
-    "trayectoria":  ("proof",    "Trayectoria"),
-    "cierre":       ("closing",  "Siguiente paso"),
+    "portada":      ("cover",    "Bienvenida"),
+    "contexto":     ("split",    "El reto"),
+    "alternativas": ("cards",    "Tus opciones"),
+    "alcance":      ("cards",    "Qué incluye"),
+    "detalle":      ("table",    "En detalle"),
+    "comparativo":  ("table",    "Cara a cara"),
+    "inversion":    ("pricing",  "Tu inversión"),
+    "pagos":        ("schedule", "Cómo pagas"),
+    "medios":       ("methods",  "Dónde pagas"),
+    "cronograma":   ("timeline", "Ruta de trabajo"),
+    "requisitos":   ("twocol",   "Lo que necesitamos"),
+    "trayectoria":  ("proof",    "Por qué DeerSystems"),
+    "cierre":       ("closing",  "Empecemos"),
 }
+
+# Cómo se llaman las opciones en toda la propuesta (menú, plan de pagos, aprobación).
+# meta.etiqueta: "Fase", "Módulo", "Plan" u "Opción". Por defecto "Fase" si son combinables y "Opción" si no.
+ETIQUETAS = {"fase": "Fase", "modulo": "Módulo", "plan": "Plan", "opcion": "Opción", "etapa": "Etapa"}
+ETIQ = "Opción"
+# Menú de "alternativas" según la etiqueta
+MENU_ALTERNATIVAS = {"Fase": "Las fases", "Módulo": "Los módulos", "Plan": "Los planes", "Etapa": "Las etapas"}
 
 # Orden obligatorio. Las marcadas con * dependen del número de opciones.
 ORDEN = ["portada", "contexto", "alternativas*", "alcance", "detalle+", "comparativo*",
@@ -131,7 +138,13 @@ def norm(s):
 # --------------------------------------------------------------------------
 def construir(c):
     meta = c.get("meta") or {}
-    global MONEDA
+    global MONEDA, ETIQ
+    et = meta.get("etiqueta")
+    if et:
+        ETIQ = ETIQUETAS.get(norm(et))
+        if not ETIQ: err(f"meta.etiqueta debe ser una de {list(ETIQUETAS.values())}."); ETIQ = "Opción"
+    else:
+        ETIQ = "Fase" if meta.get("combinables") is True else "Opción"
     MONEDA = str(meta.get("moneda", "COP")).upper()
     if MONEDA not in ("COP", "USD"): err("meta.moneda debe ser 'COP' o 'USD'.")
     for k in ("cliente", "nro", "tipo", "titulo", "fecha"):
@@ -200,9 +213,12 @@ def construir(c):
         if r not in ROLES: continue
         s["type"], menu = ROLES[r]
         if r == "detalle" and s.get("option"):
-            menu = f"Detalle opción {s['option']}"
+            o = next((x for x in opciones if x.get("id") == s["option"]), {})
+            menu = f"{ETIQ} {s['option']}" + (f" · {o['nombre']}" if o.get("nombre") else "")
+        if r == "alternativas":
+            menu = MENU_ALTERNATIVAS.get(ETIQ, menu)
         s.setdefault("menu", menu)
-        if r == "alcance": s["eyebrow"] = "Alcance general"
+        if r == "alcance": s["eyebrow"] = "Qué incluye"
         if r == "comparativo": s["wide"] = True
         if r == "cronograma" and variantes: s["variants"] = variantes
         if r == "portada":
@@ -225,6 +241,12 @@ def construir(c):
             s.setdefault("secondary", {"label": "Ver portafolio", "href": "https://deersystems.net/"})
 
     precios = validar(slides, opciones, ids, meta)
+    # Si las opciones se llaman "Fase", la columna del cronograma en el detalle pasa a "Etapa" para no confundirlas.
+    if ETIQ in ("Fase", "Etapa"):
+        otro = "Etapa" if ETIQ == "Fase" else "Paso"
+        for s in slides:
+            if s.get("role") == "detalle":
+                s["columns"] = [otro if c == "Fase" else c for c in s.get("columns", [])]
     if not ERR:
         meta_out["aprobacion"] = aplicar_precios(slides, meta, opciones, ids, precios)
     # Horas del cronograma con coma decimal ("3,5"), igual que en el detalle
@@ -454,7 +476,7 @@ def reemplazar_precio(obj, viejo, nuevo):
 def aplicar_precios(slides, meta, opciones, ids, precios):
     get = lambda r: [s for s in slides if s.get("role") == r]
     ops = ids or ["_"]
-    nombres = {o["id"]: f"Opción {o['id']} · {o.get('nombre', '')}".rstrip(" ·") for o in opciones}
+    nombres = {o["id"]: f"{ETIQ} {o['id']} · {o.get('nombre', '')}".rstrip(" ·") for o in opciones}
 
     # ---- descuentos ----
     finales, info = {}, {}
@@ -558,7 +580,7 @@ def aplicar_precios(slides, meta, opciones, ids, precios):
 
     # Diapositiva de plan de pagos
     for s in get("pagos"):
-        s.update({"eyebrow": "Plan de pagos", "title": titulo, "highlightFirst": filas[0][1] in ("Abono inicial", "Anticipo")})
+        s.update({"eyebrow": "Cómo pagas", "title": titulo, "highlightFirst": filas[0][1] in ("Abono inicial", "Anticipo")})
         if len(montos) == 1:
             op = next(iter(montos)); m = montos[op]
             s["columns"] = ["#", "Fecha" if pg.get("inicio") or "plan" in pg else "Cuándo", "Concepto", "%", "Valor"]
@@ -595,7 +617,7 @@ def aplicar_precios(slides, meta, opciones, ids, precios):
 
     # Medios de pago (siempre): cuentas, Nequi, llave Bre-B y el QR de la plantilla
     for s in get("medios"):
-        s.update({"eyebrow": "Medios de pago",
+        s.update({"eyebrow": "Dónde pagas",
                   "title": "Paga desde la app de tu banco, sin complicaciones.",
                   "holder": MEDIOS_PAGO["titular"], "methods": MEDIOS_PAGO["medios"], "qr": MEDIOS_PAGO["qr"],
                   "qrKey": next((m["valor"] for m in MEDIOS_PAGO["medios"] if "Bre-B" in m["nombre"]), ""),

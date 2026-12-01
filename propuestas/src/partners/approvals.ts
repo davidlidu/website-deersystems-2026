@@ -265,19 +265,29 @@ function combinable(data: GeneratedData | null, options: PublicOption[]): boolea
   const flag = data?.meta?.aprobacion?.combinables;
   if (typeof flag === 'boolean') return flag;
   const plans = data?.slides?.find((s) => s.role === 'inversion' || s.type === 'pricing')?.plans ?? [];
-  const names = plans.length === options.length ? plans.map((p) => p.name) : options.map((o) => o.name.replace(/^opci[oó]n\s+\w+\s*·\s*/i, ''));
+  const names = plans.length === options.length ? plans.map((p) => p.name) : options.map((o) => o.name.replace(LABEL_RE, ''));
   return names.every((n) => PHASE_RE.test(n.trim()));
 }
 
-/** «Opción 2 · Seguimiento v1» → «Seguimiento v1». */
-export const shortName = (o: PublicOption) => o.name.replace(/^opci[oó]n\s+\w+\s*·\s*/i, '').trim() || o.name;
+/** Prefijo con el que el cotizador nombra las opciones: «Opción 2 · », «Fase 2 · », «Módulo 2 · »… */
+const LABEL_RE = /^(opci[oó]n|fase|m[oó]dulo|plan|etapa)\s+\w+\s*·\s*/i;
+/** Palabra en plural para varias opciones: «fases» si todas se llaman «Fase N · …». */
+const plural = (all: PublicOption[]) => {
+  const w = /^(fase|m[oó]dulo|plan|etapa)\s/i.exec(all[0]?.name ?? '')?.[1]?.toLowerCase();
+  const p = w && all.every((o) => o.name.toLowerCase().startsWith(w)) ? ({ fase: 'fases', modulo: 'módulos', 'módulo': 'módulos', plan: 'planes', etapa: 'etapas' } as Record<string, string>)[w] : undefined;
+  return p ?? 'opciones';
+};
+
+/** «Opción 2 · Seguimiento v1» o «Fase 2 · Seguimiento v1» → «Seguimiento v1». */
+export const shortName = (o: PublicOption) => o.name.replace(LABEL_RE, '').trim() || o.name;
 
 /** Lo que se guarda cuando el cliente aprueba varias opciones a la vez. */
 export function combined(chosen: PublicOption[], all: PublicOption[]): { id: string; name: string; summary: string } {
   if (chosen.length === 1) return { id: chosen[0].id, name: chosen[0].name, summary: chosen[0].summary };
   const ids = chosen.map((o) => o.id);
   const list = ids.length === 2 ? ids.join(' y ') : `${ids.slice(0, -1).join(', ')} y ${ids[ids.length - 1]}`;
-  let name = chosen.length === all.length ? `Propuesta completa (opciones ${list})` : `Opciones ${list} · ${chosen.map(shortName).join(', ')}`;
+  const w = plural(all);
+  let name = chosen.length === all.length ? `Propuesta completa (${w} ${list})` : `${w[0].toUpperCase()}${w.slice(1)} ${list} · ${chosen.map(shortName).join(', ')}`;
   if (name.length > 160) name = `${name.slice(0, 157).trimEnd()}…`;
   const summary = chosen.map((o) => `${o.name}${o.summary ? ` (${o.summary})` : ''}${o.price ? ` — ${o.price}` : ''}`).join('\n');
   return { id: ids.join(','), name, summary };
@@ -289,7 +299,7 @@ export function paymentsOf(data: GeneratedData | null, optionId: string): Paymen
   if (!ap?.pagos?.length) return null;
   // Varias opciones aprobadas («1,2,4»): cada pago va por opción, p. ej. «Anticipo · Plan de negocio 2027».
   const keys = optionId ? optionId.split(',') : [Object.keys(ap.pagos[0].valores ?? {})[0] || '_'];
-  const names = new Map((ap.opciones ?? []).map((o) => [o.id, o.nombre.replace(/^opci[oó]n\s+\w+\s*·\s*/i, '').trim() || o.nombre]));
+  const names = new Map((ap.opciones ?? []).map((o) => [o.id, o.nombre.replace(LABEL_RE, '').trim() || o.nombre]));
   const currency = ap.moneda === 'USD' ? 'USD' : 'COP';
   // Agrupado por opción (fase): su anticipo y luego su pago contra entrega.
   const out = keys.flatMap((key) =>

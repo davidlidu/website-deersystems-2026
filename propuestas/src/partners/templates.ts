@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -534,10 +535,29 @@ patchSeeds();
  */
 const BUNDLED = readFileSync(new URL('./plantilla-propuesta.html', import.meta.url), 'utf8');
 /**
- * El diseño se puede actualizar desde Partners (Propuestas → Plantillas → Diseño) subiendo la plantilla-propuesta.html
- * del cotizador: queda en /data y tiene prioridad sobre la que viene con el código.
+ * La fuente del diseño es el repositorio (propuestas/src/partners/plantilla-propuesta.html): cada despliegue lo publica.
+ * Desde Partners (Propuestas → Plantillas → Diseño) se puede subir una plantilla para probarla; queda en /data y tiene
+ * prioridad solo hasta el siguiente despliegue que cambie la del código. Entonces se archiva
+ * (plantilla-propuesta.reemplazada-{fecha}.html) y vuelve a mandar la del repositorio.
  */
 const DESIGN_FILE = join(DATA_DIR, 'cotizador', 'plantilla-propuesta.html');
+const BUNDLED_MARK = join(DATA_DIR, 'cotizador', 'plantilla-codigo.sha256');
+const BUNDLED_HASH = createHash('sha256').update(BUNDLED).digest('hex');
+function syncWithRepo(): void {
+  try {
+    const previo = existsSync(BUNDLED_MARK) ? readFileSync(BUNDLED_MARK, 'utf8').trim() : '';
+    if (previo === BUNDLED_HASH) return;
+    mkdirSync(join(DATA_DIR, 'cotizador'), { recursive: true });
+    if (existsSync(DESIGN_FILE)) {
+      renameSync(DESIGN_FILE, join(DATA_DIR, 'cotizador', `plantilla-propuesta.reemplazada-${new Date().toISOString().slice(0, 10)}.html`));
+      console.log('[cotizador] La plantilla del repositorio cambió: se archivó la subida a mano y se usa la del código.');
+    }
+    writeFileSync(BUNDLED_MARK, BUNDLED_HASH);
+  } catch (err) {
+    console.error('[cotizador] No se pudo sincronizar la plantilla con el repositorio:', (err as Error).message);
+  }
+}
+syncWithRepo();
 let design: string | null = existsSync(DESIGN_FILE) ? readFileSync(DESIGN_FILE, 'utf8') : null;
 const plantilla = () => design ?? BUNDLED;
 /** El diseño activo (el subido en Partners o el del código); lo usa también el cotizador en línea. */
@@ -574,7 +594,7 @@ const MEDIOS_PAGO = {
 const TRAYECTORIA = {
   role: 'trayectoria',
   type: 'proof',
-  menu: 'Trayectoria',
+  menu: 'Por qué DeerSystems',
   eyebrow: 'Trayectoria',
   title: 'Más de 10 años desarrollando web y más de 12 sitios en producción.',
   stats: [
@@ -659,7 +679,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
   slides.push({
     role: 'portada',
     type: 'cover',
-    menu: 'Portada',
+    menu: 'Bienvenida',
     eyebrow: `Propuesta N.º DS-${nro}`,
     title: h.title,
     accent: h.accent,
@@ -671,7 +691,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
     slides.push({
       role: 'contexto',
       type: 'split',
-      menu: 'Contexto y objetivo',
+      menu: 'El reto',
       eyebrow: 'Contexto y objetivo',
       title: who ? `Lo que proponemos para ${who}.` : 'Lo que proponemos.',
       left: { heading: d.includes.length ? 'Lo que incluye' : 'La propuesta', items: (d.includes.length ? d.includes : base.map((i) => i.name)).slice(0, 6) },
@@ -680,7 +700,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
   }
   const cards = base.map((i) => ({ title: i.name, items: (i.details.length ? i.details : [i.description]).filter(Boolean).slice(0, 6) }));
   if (cards.length) {
-    slides.push({ role: 'alcance', type: 'cards', menu: 'Alcance general', eyebrow: 'Alcance general', title: 'Esto incluye la propuesta.', cards, cols: Math.min(4, cards.length) });
+    slides.push({ role: 'alcance', type: 'cards', menu: 'Qué incluye', eyebrow: 'Qué incluye', title: 'Esto incluye la propuesta.', cards, cols: Math.min(4, cards.length) });
   }
   // Detalle, como en el Cotizador 2026: cada actividad con su fase y sus horas, el total de horas y el valor.
   // Nunca la tarifa por hora: solo horas y totales.
@@ -691,7 +711,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
     slides.push({
       role: 'detalle',
       type: 'table',
-      menu: detailed.length > 1 ? `Detalle · ${i.name}`.slice(0, 40) : 'Detalle',
+      menu: detailed.length > 1 ? i.name.slice(0, 40) : 'En detalle',
       eyebrow: detailed.length > 1 ? `Detalle · ${i.name}` : 'Detalle de actividades',
       title: `${hoursText(total)} de trabajo para ${lower(i.name)}.`,
       columns: phaseCol ? ['Actividad', 'Fase', 'Horas'] : ['Actividad', 'Horas'],
@@ -724,7 +744,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
   slides.push({
     role: 'inversion',
     type: 'pricing',
-    menu: 'Inversión y pago',
+    menu: 'Tu inversión',
     eyebrow: 'Inversión y forma de pago',
     title: base.length > 1 ? 'Una inversión clara, separada por concepto.' : 'Una inversión clara, sin sorpresas.',
     plans: base.map((i) => ({ name: i.name, price: cop(i.price), unit: `${c} ${i.billing === 'unico' ? '· pago único' : PERIOD[i.billing]}`, items: [i.description, ...i.details, annualLine(i, c)].filter(Boolean).slice(0, 6) })),
@@ -745,7 +765,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
     slides.push({
       role: 'adicionales',
       type: 'cards',
-      menu: 'Adicionales opcionales',
+      menu: 'Extras opcionales',
       eyebrow: 'Adicionales opcionales',
       title: 'Súmalos solo si los necesitas.',
       cards: extras.map((i) => ({ chip: 'Opcional', title: i.name, text: i.description, items: i.details.length ? i.details.slice(0, 5) : undefined, foot: `+ ${priceText(i, c)}` })),
@@ -755,8 +775,8 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
   slides.push({
     role: 'medios',
     type: 'methods',
-    menu: 'Medios de pago',
-    eyebrow: 'Medios de pago',
+    menu: 'Dónde pagas',
+    eyebrow: 'Dónde pagas',
     title: 'Paga desde la app de tu banco, sin complicaciones.',
     holder: MEDIOS_PAGO.titular,
     methods:
@@ -780,7 +800,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
     slides.push({
       role: 'cronograma',
       type: 'timeline',
-      menu: 'Cronograma',
+      menu: 'Ruta de trabajo',
       eyebrow: 'Cronograma',
       title: d.timeline ? `${d.timeline.replace(/\.$/, '')}, por fases.` : 'Así avanzamos, fase por fase.',
       steps: d.phases!.map((p) => {
@@ -794,7 +814,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
   slides.push({
     role: 'cierre',
     type: 'closing',
-    menu: 'Siguiente paso',
+    menu: 'Empecemos',
     bg: 'soft',
     eyebrow: 'Siguiente paso',
     title: 'Aprueba la propuesta y arrancamos.',
