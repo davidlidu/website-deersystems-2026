@@ -1,0 +1,470 @@
+{
+  "meta": {
+    "cliente": "Empaquetados",
+    "nro": "41586",
+    "tipo": "WordPress",
+    "titulo": "Sitio web en WordPress para Empaquetados",
+    "descripcion": "Dos alternativas en WordPress para Empaquetados: catálogo con pedido por WhatsApp o tienda en línea con pago Wompi.",
+    "fecha": "30 de septiembre de 2026",
+    "opciones": [
+      {
+        "id": "A",
+        "nombre": "Catálogo"
+      },
+      {
+        "id": "B",
+        "nombre": "Tienda",
+        "variante": "ai",
+        "descuento": {
+          "porcentaje": 10,
+          "motivo": "Por aprobar antes del 31 de octubre"
+        }
+      }
+    ],
+    "pagos": {
+      "abono": 30,
+      "cuotas": 4,
+      "periodo": "semana",
+      "nota": "Los pagos se hacen por transferencia a la cuenta que te enviamos con la factura."
+    }
+  },
+  "slides": [
+    {
+      "role": "portada",
+      "title": "Un sitio web en WordPress para mostrar y",
+      "accent": "vender tus empaques.",
+      "lead": "Dos alternativas según tu operación y tu rentabilidad: un catálogo con pedido por WhatsApp o una tienda en línea con pasarela de pagos."
+    },
+    {
+      "role": "contexto",
+      "eyebrow": "Contexto y objetivo",
+      "title": "Tus clientes piden información detallada y en 2027 lanzas venta directa.",
+      "left": {
+        "heading": "Lo que entendimos",
+        "items": [
+          "Elaboras y personalizas empaques, bolsas y papelería comercial, con cerca de 15 referencias en múltiples medidas y colores.",
+          "Tus clientes piden constantemente un sitio con información detallada de los productos.",
+          "En 2027 lanzas una línea de productos genéricos con compra directa."
+        ]
+      },
+      "right": {
+        "eyebrow": "Cómo lo resolvemos",
+        "paragraphs": [
+          "Los pedidos personalizados se atienden por llamada o WhatsApp, por la información que exige cada uno. La línea genérica puede venderse en línea.",
+          "Con base en la discovery call, te presentamos dos alternativas en WordPress para que elijas la que mejor se ajuste a tu operación."
+        ]
+      },
+      "tags": [
+        "~15 referencias",
+        "Línea genérica en 2027"
+      ]
+    },
+    {
+      "role": "alternativas",
+      "eyebrow": "Dos alternativas",
+      "title": "Elige cómo quieres cerrar tus ventas: por WhatsApp o en línea.",
+      "cards": [
+        {
+          "chip": "Opción A",
+          "title": "Catálogo con pedido por WhatsApp",
+          "text": "Un catálogo visual donde cada producto tiene un botón que abre WhatsApp con un mensaje prellenado: producto, medida, color y cantidad.",
+          "items": [
+            "Sin comisiones por transacción",
+            "Sin trámites con pasarelas",
+            "56 horas de desarrollo"
+          ],
+          "foot": "Ideal si quieres lanzar rápido, conservar el trato directo con tu cliente y evitar comisiones por venta."
+        },
+        {
+          "chip": "Opción B",
+          "chipVariant": "ai",
+          "title": "Tienda en línea con pasarela de pagos",
+          "text": "Incluye todo lo de la Opción A y suma carrito, checkout, precios por cantidad, combos de temporada y pago en línea con Wompi.",
+          "items": [
+            "Pago en línea con Wompi",
+            "Comisión aproximada del 3% por venta",
+            "84 horas de desarrollo"
+          ],
+          "foot": "Los productos personalizados se siguen atendiendo por WhatsApp."
+        }
+      ],
+      "tags": [
+        "Ambas en WordPress",
+        "Dominio y hosting del primer año incluidos"
+      ]
+    },
+    {
+      "role": "alcance",
+      "title": "Esto incluyen ambas opciones.",
+      "cards": [
+        {
+          "title": "Diseño y contenido",
+          "items": [
+            "Diseño minimalista e interactivo, desde tu logo y tus referencias de Pinterest.",
+            "Banner dinámico por temporada: Amor y Amistad, Día de la Tierra, Halloween y Navidad.",
+            "Quiénes somos, marcas aliadas y testimonios de clientes."
+          ]
+        },
+        {
+          "title": "Catálogo y contacto",
+          "items": [
+            "Productos personalizados con referencias, medidas, colores y rangos de 100–499, 500–999 y 1.000+ unidades.",
+            "Productos genéricos y combos de temporada.",
+            "Redes sociales, WhatsApp y formulario de cotización."
+          ]
+        },
+        {
+          "title": "Visibilidad y respaldo",
+          "items": [
+            "SEO básico y guía para activar tu Google Business Profile con incentivo de reseñas.",
+            "Dominio y hosting del primer año; después los transfieres a tu nombre o los renuevas con nosotros.",
+            "Un mes de soporte tras la entrega y copias de seguridad semanales."
+          ]
+        }
+      ],
+      "tags": [
+        "Diseño responsive",
+        "SEO básico",
+        "Soporte de 1 mes"
+      ]
+    },
+    {
+      "role": "detalle",
+      "option": "A",
+      "eyebrow": "Detalle · Opción A · Catálogo con WhatsApp",
+      "title": "56 horas para lanzar tu catálogo y cerrar ventas por WhatsApp.",
+      "columns": [
+        "Actividad",
+        "Fase",
+        "Horas"
+      ],
+      "rows": [
+        [
+          "Descubrimiento, arquitectura de información y selección de plantillas",
+          "Arranque",
+          "6"
+        ],
+        [
+          "Diseño y personalización visual (minimalista, animaciones, banner por temporada)",
+          "Construcción",
+          "14"
+        ],
+        [
+          "Catálogo de productos personalizados (~15 referencias, medidas y colores)",
+          "Construcción",
+          "12"
+        ],
+        [
+          "Catálogo de genéricos y combos de temporada, con botón «Pedir por WhatsApp»",
+          "Construcción",
+          "8"
+        ],
+        [
+          "Quiénes somos, marcas aliadas, testimonios, contacto y formulario",
+          "Construcción",
+          "8"
+        ],
+        [
+          "SEO básico, velocidad, diseño responsive y analítica",
+          "Publicación",
+          "4"
+        ],
+        [
+          "Pruebas, capacitación y entrega",
+          "Publicación",
+          "4"
+        ],
+        [
+          "Dominio y hosting Hostinger, primer año",
+          "—",
+          "Incluido"
+        ]
+      ],
+      "total": [
+        "Total horas de desarrollo",
+        "",
+        "56 h"
+      ],
+      "aside": {
+        "eyebrow": "Inversión Opción A",
+        "figure": "$1.980.000",
+        "unit": "COP",
+        "text": "Incluye dominio y hosting del primer año.",
+        "note": {
+          "label": "Ideal si",
+          "text": "Quieres lanzar rápido, conservar el trato directo con tu cliente y evitar comisiones por venta."
+        }
+      },
+      "tags": [
+        "Sin comisión por venta"
+      ]
+    },
+    {
+      "role": "detalle",
+      "option": "B",
+      "eyebrow": "Detalle · Opción B · Tienda con pasarela de pagos",
+      "title": "84 horas para sumar carrito, checkout y pago en línea con Wompi.",
+      "columns": [
+        "Actividad",
+        "Fase",
+        "Horas"
+      ],
+      "rows": [
+        [
+          "Descubrimiento, arquitectura de información y selección de plantillas",
+          "Arranque",
+          "6"
+        ],
+        [
+          "Diseño y personalización visual (minimalista, animaciones, banner por temporada)",
+          "Construcción",
+          "14"
+        ],
+        [
+          "Catálogo de productos personalizados con cotización por WhatsApp",
+          "Construcción",
+          "12"
+        ],
+        [
+          "Tienda de genéricos: carrito, checkout, variaciones, precios por cantidad y combos",
+          "Construcción",
+          "16"
+        ],
+        [
+          "Integración y pruebas de la pasarela Wompi y su proceso de validación",
+          "Construcción",
+          "8"
+        ],
+        [
+          "Configuración de envíos, correos transaccionales y gestión de pedidos",
+          "Construcción",
+          "6"
+        ],
+        [
+          "Quiénes somos, marcas aliadas, testimonios, contacto y formulario",
+          "Construcción",
+          "8"
+        ],
+        [
+          "SEO básico de páginas y productos, velocidad y analítica",
+          "Publicación",
+          "6"
+        ],
+        [
+          "Pruebas de compra, capacitación y entrega",
+          "Publicación",
+          "8"
+        ],
+        [
+          "Dominio y hosting Hostinger, primer año",
+          "—",
+          "Incluido"
+        ]
+      ],
+      "total": [
+        "Total horas de desarrollo",
+        "",
+        "84 h"
+      ],
+      "aside": {
+        "eyebrow": "Inversión Opción B",
+        "figure": "$2.400.000",
+        "unit": "COP",
+        "text": "Incluye dominio y hosting del primer año.",
+        "note": {
+          "label": "Ten en cuenta",
+          "warn": true,
+          "text": "La pasarela cobra cerca del 3% por venta y esa comisión la asumes tú. La validación de Wompi toma de 3 a 5 días hábiles."
+        }
+      },
+      "tags": [
+        "Incluye todo lo de la Opción A"
+      ]
+    },
+    {
+      "role": "comparativo",
+      "eyebrow": "Comparativo",
+      "title": "Misma base, distinta forma de vender.",
+      "columns": [
+        "Aspecto",
+        "Opción A · Catálogo",
+        "Opción B · Tienda"
+      ],
+      "rows": [
+        [
+          "Cierre de la venta",
+          "Por WhatsApp",
+          "En línea o por WhatsApp"
+        ],
+        [
+          "Pago en línea",
+          "No",
+          "Sí (Wompi)"
+        ],
+        [
+          "Comisión por venta",
+          "Ninguna",
+          "≈ 3% aprox."
+        ],
+        [
+          "Horas de desarrollo",
+          "56 h",
+          "84 h"
+        ]
+      ],
+      "total": [
+        "Inversión total",
+        "$1.980.000 COP",
+        "$2.400.000 COP"
+      ],
+      "callout": {
+        "eyebrow": "La diferencia",
+        "text": "Pasar de la Opción A a la B suma 28 horas de desarrollo (tienda, pasarela, envíos y pedidos) por solo $180.000 COP adicionales con el descuento."
+      },
+      "tags": [
+        "+28 horas",
+        "+$180.000 COP"
+      ]
+    },
+    {
+      "role": "inversion",
+      "eyebrow": "Inversión y forma de pago",
+      "title": "Dos inversiones claras, con dominio y hosting del primer año incluidos.",
+      "plans": [
+        {
+          "name": "Opción A · Catálogo",
+          "price": "$1.980.000",
+          "unit": "COP",
+          "items": [
+            "56 horas de desarrollo",
+            "Dominio y hosting del primer año",
+            "Un mes de soporte y copias de seguridad semanales"
+          ]
+        },
+        {
+          "name": "Opción B · Tienda",
+          "price": "$2.400.000",
+          "unit": "COP",
+          "items": [
+            "84 horas de desarrollo",
+            "Dominio y hosting del primer año",
+            "Integración y pruebas de la pasarela Wompi"
+          ]
+        }
+      ],
+      "notes": {
+        "heading": "Ten en cuenta",
+        "items": [
+          "Valores en pesos colombianos (COP).",
+          "En la Opción B, la comisión de la pasarela (≈ 3% por venta) no está incluida en la inversión.",
+          "La propuesta tiene vigencia de 30 días calendario desde su fecha."
+        ]
+      },
+      "tags": [
+        "Pesos colombianos (COP)"
+      ]
+    },
+    {
+      "role": "cronograma",
+      "eyebrow": "Cronograma",
+      "title": "De la aprobación a la publicación en cuatro pasos.",
+      "steps": [
+        {
+          "when": "Semana 0",
+          "title": "Aprobación",
+          "text": "Apruebas la propuesta y pagas el anticipo.",
+          "hours": {
+            "A": 0,
+            "B": 0
+          }
+        },
+        {
+          "when": "Semana 1",
+          "title": "Arranque",
+          "text": "Recopilamos contenido y referencias, y eliges entre 2 o 3 plantillas en una sesión de 10 a 15 minutos.",
+          "hours": {
+            "A": 6,
+            "B": 6
+          }
+        },
+        {
+          "when": "Semanas 2 a 6",
+          "title": "Construcción",
+          "text": "Diseño, catálogos y páginas, con rondas de revisión. Entre 20 y 35 días hábiles.",
+          "hours": {
+            "A": 42,
+            "B": 64
+          }
+        },
+        {
+          "when": "Semana 7",
+          "title": "Publicación",
+          "text": "SEO, pruebas, ajustes finales, capacitación y salida al aire.",
+          "hours": {
+            "A": 8,
+            "B": 14
+          }
+        }
+      ],
+      "callout": {
+        "eyebrow": "Fecha clave",
+        "text": "Para publicar antes del 12 de enero de 2027, aprueba y paga el anticipo a más tardar el 20 de noviembre de 2026, sobre todo si eliges la Opción B por el trámite de la pasarela."
+      },
+      "tags": [
+        "Aprobar antes del 20 de noviembre de 2026"
+      ]
+    },
+    {
+      "role": "requisitos",
+      "eyebrow": "Para arrancar",
+      "title": "Lo que necesitamos de ti y lo que queda por fuera.",
+      "left": {
+        "heading": "Lo que necesitamos de Empaquetados",
+        "items": [
+          "Logo en alta calidad y, cuando esté listo, tu manual de marca.",
+          "Fotos de productos, del equipo y logos de marcas aliadas.",
+          "Capturas de testimonios y recomendaciones de clientes.",
+          "Enlaces de Pinterest con ideas de animaciones y estilo visual.",
+          "Lista de referencias, medidas, colores y precios por rango de cantidad."
+        ]
+      },
+      "right": {
+        "heading": "No incluido",
+        "out": true,
+        "items": [
+          "SEO técnico especializado: de 1 a 2 meses de trabajo, con cotización aparte.",
+          "Pauta publicitaria y posicionamiento en inteligencias artificiales.",
+          "Producción de fotografía y contenido.",
+          "Comisiones de la pasarela de pagos.",
+          "Mantenimiento posterior al mes de soporte; recomendamos actualizaciones cada 3 a 6 meses."
+        ]
+      },
+      "tags": [
+        "Intervenciones adicionales se cotizan por separado"
+      ]
+    },
+    {
+      "role": "cierre",
+      "eyebrow": "Siguiente paso",
+      "title": "Aprueba antes del 20 de noviembre y publicamos antes del 12 de enero.",
+      "summary": [
+        [
+          "Opción A · Catálogo",
+          "$1.980.000 COP"
+        ],
+        [
+          "Opción B · Tienda",
+          "$2.400.000 COP"
+        ],
+        [
+          "Forma de pago",
+          "50% anticipo · 50% contra entrega"
+        ],
+        [
+          "Vigencia",
+          "30 días calendario"
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,662 @@
+{
+  "meta": {
+    "cliente": "DermaPau",
+    "agencia": "iAgency",
+    "nro": "52608",
+    "tipo": "Rediseño y funcionalidades Shopify",
+    "titulo": "DermaPau, una tienda que recomienda, cuida y fideliza",
+    "descripcion": "Nuevo diseño Shopify para DermaPau, fórmulas magistrales con validación y Cashback del 2 % que hace volver a sus clientes.",
+    "fecha": "30 de noviembre de 2026",
+    "tarifa": 50000,
+    "opciones": [
+      {
+        "id": "1",
+        "nombre": "Nuevo diseño y vitrinas"
+      },
+      {
+        "id": "2",
+        "nombre": "Servicios"
+      },
+      {
+        "id": "3",
+        "nombre": "Fórmulas magistrales"
+      },
+      {
+        "id": "4",
+        "nombre": "Cashback y carrito",
+        "variante": "ai"
+      }
+    ],
+    "combinables": true,
+    "pagos": {
+      "sobreTotal": true,
+      "titulo": "Un abono del 30% sobre el total y el saldo al terminar.",
+      "plan": [
+        {
+          "concepto": "Abono inicial",
+          "porcentaje": 30,
+          "cuando": "Al aprobar la propuesta"
+        },
+        {
+          "concepto": "Saldo",
+          "porcentaje": 70,
+          "cuando": "Al terminar el proyecto"
+        }
+      ],
+      "nota": "Los porcentajes se calculan sobre el total de las fases que apruebes."
+    }
+  },
+  "slides": [
+    {
+      "role": "portada",
+      "title": "La tienda de DermaPau, con el respaldo de su clínica,",
+      "accent": "que recomienda, cuida y hace volver a sus clientes.",
+      "lead": "Nuevo diseño en Shopify, vitrinas que venden sin salir de la página, fórmulas magistrales con validación médica y un Cashback del 2 % que premia cada compra."
+    },
+    {
+      "role": "contexto",
+      "eyebrow": "Contexto y objetivo",
+      "title": "DermaPau quiere vender más y que cada cliente vuelva.",
+      "left": {
+        "heading": "Lo que entendimos",
+        "items": [
+          "La tienda en Shopify estrena diseño y necesita vitrinas más ágiles y contenido administrable.",
+          "DermaPau quiere vender fórmulas magistrales en línea, siempre con fórmula médica validada.",
+          "El Cashback del 2 % y el domicilio gratis desde $250.000 deben incentivar compras más grandes."
+        ]
+      },
+      "right": {
+        "eyebrow": "Cómo lo resolvemos",
+        "paragraphs": [
+          "Organizamos el trabajo en cuatro fases que puedes aprobar por separado. Fórmulas magistrales y Cashback no dependen del diseño y pueden arrancar ya.",
+          "El nuevo diseño y la página de servicios arrancan cuando DermaPau apruebe sus diseños finales, para no construir dos veces lo mismo."
+        ]
+      },
+      "tags": [
+        "Shopify",
+        "Cuatro fases",
+        "Cashback del 2 %"
+      ]
+    },
+    {
+      "role": "alternativas",
+      "eyebrow": "Cuatro fases",
+      "title": "Cuatro fases que se aprueban y se pagan por separado.",
+      "cards": [
+        {
+          "chip": "Fase 1",
+          "title": "Nuevo diseño y vitrinas",
+          "text": "Montamos el nuevo diseño en Shopify con vitrinas que muestran más imágenes y agregan al carrito sin entrar al producto.",
+          "items": [
+            "Inicio, tienda, ficha y páginas de la clínica",
+            "Videos y redes sociales administrables",
+            "59 horas"
+          ],
+          "foot": "Arranca cuando DermaPau apruebe el diseño."
+        },
+        {
+          "chip": "Fase 2",
+          "title": "Servicios",
+          "text": "Nueva página de servicios y una página propia para cada uno de los 15 servicios, administrable desde Shopify.",
+          "items": [
+            "Plantilla única para los 15 servicios",
+            "13 horas"
+          ],
+          "foot": "Arranca con el diseño final de servicios."
+        },
+        {
+          "chip": "Fase 3",
+          "title": "Fórmulas magistrales",
+          "text": "Compra de preparados con fórmula médica obligatoria y despacho solo cuando DermaPau la valida.",
+          "items": [
+            "Opción «Otro» como cotización sin cobro",
+            "18 horas"
+          ],
+          "foot": "Puede arrancar de inmediato."
+        },
+        {
+          "chip": "Fase 4",
+          "chipVariant": "ai",
+          "title": "Cashback y carrito",
+          "text": "Cashback del 2 % con saldos y fechas claras, y un carrito que sugiere productos para llegar al domicilio gratis.",
+          "items": [
+            "Sin licencia mensual de app de lealtad",
+            "29 horas"
+          ],
+          "foot": "Puede arrancar de inmediato."
+        }
+      ]
+    },
+    {
+      "role": "alcance",
+      "title": "Una tienda más fácil de comprar y de administrar.",
+      "cards": [
+        {
+          "title": "Diseño y vitrinas",
+          "items": [
+            "Nuevo diseño en inicio, tienda, ficha de producto y páginas de la clínica.",
+            "Imágenes al pasar el cursor, agregar al carrito y carruseles con flechas, mouse y teclado.",
+            "Videos de dermatólogos, Instagram y TikTok, rutinas, sellos y banners administrables."
+          ]
+        },
+        {
+          "title": "Servicios",
+          "items": [
+            "Rediseño de la página general de servicios.",
+            "Una página para cada uno de los 15 servicios, editable desde Shopify."
+          ]
+        },
+        {
+          "title": "Fórmulas magistrales",
+          "items": [
+            "Carga obligatoria de la fórmula médica en PDF o imagen.",
+            "Listado de preparados con precio y opción «Otro» para cotizar.",
+            "Pedido retenido hasta que DermaPau valide la fórmula."
+          ]
+        },
+        {
+          "title": "Cashback y carrito",
+          "items": [
+            "Cashback del 2 % con bloqueo de 15 días y vigencia de 90 días.",
+            "Saldo disponible, bloqueado y fechas en carrito, checkout y cuenta.",
+            "Carrito que sugiere productos según lo que falta para el domicilio gratis."
+          ]
+        }
+      ]
+    },
+    {
+      "role": "detalle",
+      "option": "1",
+      "eyebrow": "Detalle · Fase 1 · Nuevo diseño y vitrinas",
+      "title": "59 horas para estrenar el nuevo diseño de DermaPau.",
+      "columns": [
+        "Actividad",
+        "Fase",
+        "Horas"
+      ],
+      "rows": [
+        [
+          "Arranque, respaldo del tema actual y montaje en un tema de prueba",
+          "Nuevo diseño y vitrinas",
+          "1"
+        ],
+        [
+          "Base del diseño, encabezado con menú de marcas y categorías, y pie de página",
+          "Nuevo diseño y vitrinas",
+          "6"
+        ],
+        [
+          "Inicio con secciones editables y carrusel de los 10 más vendidos",
+          "Nuevo diseño y vitrinas",
+          "8"
+        ],
+        [
+          "Tienda con filtros y Más recomendados con banners editables",
+          "Nuevo diseño y vitrinas",
+          "6"
+        ],
+        [
+          "Ficha de producto con el video de la dermatóloga en segundo lugar",
+          "Nuevo diseño y vitrinas",
+          "5"
+        ],
+        [
+          "Vitrinas: imagen clicable, imágenes al pasar el cursor y agregar al carrito",
+          "Nuevo diseño y vitrinas",
+          "4"
+        ],
+        [
+          "Carruseles con flechas, mouse y teclado, y videos de dermatólogos con portada",
+          "Nuevo diseño y vitrinas",
+          "6"
+        ],
+        [
+          "Instagram y TikTok con videos elegidos y Completa tu rutina",
+          "Nuevo diseño y vitrinas",
+          "5"
+        ],
+        [
+          "Sellos informativos y descripciones de hasta 100 referencias",
+          "Nuevo diseño y vitrinas",
+          "6"
+        ],
+        [
+          "Publicaciones, Quiénes somos, Preguntas frecuentes y Contacto",
+          "Nuevo diseño y vitrinas",
+          "5"
+        ],
+        [
+          "Protección de imágenes, celular, velocidad y pruebas",
+          "Nuevo diseño y vitrinas",
+          "5"
+        ],
+        [
+          "Capacitación y publicación",
+          "Nuevo diseño y vitrinas",
+          "2"
+        ]
+      ],
+      "total": [
+        "Total horas",
+        "",
+        "59 h"
+      ],
+      "aside": {
+        "eyebrow": "Inversión Fase 1",
+        "figure": "$2.950.000",
+        "unit": "COP",
+        "text": "El nuevo diseño completo, con vitrinas y contenido administrables.",
+        "note": {
+          "label": "Ten en cuenta",
+          "warn": true,
+          "text": "Arranca con el diseño aprobado. Cambios grandes después de iniciar se cotizan aparte."
+        }
+      }
+    },
+    {
+      "role": "detalle",
+      "option": "2",
+      "eyebrow": "Detalle · Fase 2 · Servicios",
+      "title": "13 horas para mostrar cada servicio con su propia página.",
+      "columns": [
+        "Actividad",
+        "Fase",
+        "Horas"
+      ],
+      "rows": [
+        [
+          "Página general de servicios con el nuevo diseño",
+          "Servicios",
+          "3"
+        ],
+        [
+          "Plantilla de servicio individual, administrable desde Shopify",
+          "Servicios",
+          "4"
+        ],
+        [
+          "Carga de los 15 servicios con el contenido de DermaPau",
+          "Servicios",
+          "5"
+        ],
+        [
+          "Pruebas y publicación",
+          "Servicios",
+          "1"
+        ]
+      ],
+      "total": [
+        "Total horas",
+        "",
+        "13 h"
+      ],
+      "aside": {
+        "eyebrow": "Inversión Fase 2",
+        "figure": "$650.000",
+        "unit": "COP",
+        "text": "Quince páginas de servicio con una estructura clara y uniforme.",
+        "note": {
+          "label": "Ten en cuenta",
+          "warn": true,
+          "text": "Arranca cuando esté el diseño final de servicios y el contenido de cada uno."
+        }
+      }
+    },
+    {
+      "role": "detalle",
+      "option": "3",
+      "eyebrow": "Detalle · Fase 3 · Fórmulas magistrales",
+      "title": "18 horas para vender preparados con fórmula médica validada.",
+      "columns": [
+        "Actividad",
+        "Fase",
+        "Horas"
+      ],
+      "rows": [
+        [
+          "Página de fórmulas magistrales con acceso desde el buscador y el menú",
+          "Fórmulas magistrales",
+          "2"
+        ],
+        [
+          "Listado desplegable de preparados con sus precios",
+          "Fórmulas magistrales",
+          "1"
+        ],
+        [
+          "Carga obligatoria de la fórmula en PDF o imagen, con almacenamiento",
+          "Fórmulas magistrales",
+          "4"
+        ],
+        [
+          "Validación: pedido retenido hasta aprobar la fórmula y avisos al cliente",
+          "Fórmulas magistrales",
+          "5"
+        ],
+        [
+          "Opción «Otro» como solicitud de cotización, sin cobro",
+          "Fórmulas magistrales",
+          "3"
+        ],
+        [
+          "Autorización para el tratamiento de datos de salud",
+          "Fórmulas magistrales",
+          "1"
+        ],
+        [
+          "Pruebas del flujo completo",
+          "Fórmulas magistrales",
+          "2"
+        ]
+      ],
+      "total": [
+        "Total horas",
+        "",
+        "18 h"
+      ],
+      "aside": {
+        "eyebrow": "Inversión Fase 3",
+        "figure": "$900.000",
+        "unit": "COP",
+        "text": "Ningún preparado se despacha sin la fórmula revisada por DermaPau.",
+        "note": {
+          "label": "Ten en cuenta",
+          "warn": true,
+          "text": "Define si el pago se cobra al pedir y se reembolsa si la fórmula se rechaza."
+        }
+      }
+    },
+    {
+      "role": "detalle",
+      "option": "4",
+      "eyebrow": "Detalle · Fase 4 · Cashback y carrito",
+      "title": "29 horas para premiar cada compra y llevar al domicilio gratis.",
+      "columns": [
+        "Actividad",
+        "Fase",
+        "Horas"
+      ],
+      "rows": [
+        [
+          "Reglas del Cashback: 2 %, mínimo de $250.000 y sin otras promociones",
+          "Cashback y carrito",
+          "6"
+        ],
+        [
+          "Saldo bloqueado y disponible, con fechas de liberación y vencimiento",
+          "Cashback y carrito",
+          "4"
+        ],
+        [
+          "Cashback en la cuenta del cliente",
+          "Cashback y carrito",
+          "3"
+        ],
+        [
+          "Carrito: cuánto falta, sugerencias según el faltante y agregar sin salir",
+          "Cashback y carrito",
+          "8"
+        ],
+        [
+          "Uso del saldo como medio de pago en el checkout",
+          "Cashback y carrito",
+          "2"
+        ],
+        [
+          "Términos y condiciones del Cashback, enlazados en cuatro lugares",
+          "Cashback y carrito",
+          "1"
+        ],
+        [
+          "Pruebas de acumulación, bloqueo, vencimiento y redención",
+          "Cashback y carrito",
+          "3"
+        ],
+        [
+          "Capacitación y publicación",
+          "Cashback y carrito",
+          "2"
+        ]
+      ],
+      "total": [
+        "Total horas",
+        "",
+        "29 h"
+      ],
+      "aside": {
+        "eyebrow": "Inversión Fase 4",
+        "figure": "$1.450.000",
+        "unit": "COP",
+        "text": "Con el crédito de tienda de Shopify, sin licencia mensual de una app de lealtad.",
+        "note": {
+          "label": "Ten en cuenta",
+          "warn": true,
+          "text": "Sin Shopify Plus, el desglose del Cashback se muestra en el carrito y en la confirmación de compra."
+        }
+      }
+    },
+    {
+      "role": "comparativo",
+      "eyebrow": "Comparativo",
+      "title": "Cada fase resuelve un objetivo distinto del negocio.",
+      "columns": [
+        "Aspecto",
+        "Fase 1 · Diseño",
+        "Fase 2 · Servicios",
+        "Fase 3 · Fórmulas",
+        "Fase 4 · Cashback"
+      ],
+      "rows": [
+        [
+          "Objetivo",
+          "Comprar más fácil",
+          "Vender consultas",
+          "Vender preparados",
+          "Fidelizar"
+        ],
+        [
+          "Depende de",
+          "Diseño aprobado",
+          "Diseño de servicios",
+          "Nada",
+          "Nada"
+        ],
+        [
+          "Plazo",
+          "3 semanas",
+          "1 semana",
+          "2 semanas",
+          "2 semanas"
+        ],
+        [
+          "Horas",
+          "59 h",
+          "13 h",
+          "18 h",
+          "29 h"
+        ]
+      ],
+      "total": [
+        "Inversión",
+        "$2.950.000 COP",
+        "$650.000 COP",
+        "$900.000 COP",
+        "$1.450.000 COP"
+      ],
+      "callout": {
+        "eyebrow": "Por dónde empezar",
+        "text": "Las fases 3 y 4 pueden arrancar ya, mientras DermaPau aprueba los diseños de las fases 1 y 2."
+      }
+    },
+    {
+      "role": "inversion",
+      "eyebrow": "Inversión y forma de pago",
+      "title": "Cuatro inversiones claras que se aprueban por separado.",
+      "plans": [
+        {
+          "name": "Fase 1 · Nuevo diseño y vitrinas",
+          "price": "$2.950.000",
+          "unit": "COP",
+          "items": [
+            "59 horas",
+            "Nuevo diseño en Shopify",
+            "Vitrinas y videos administrables",
+            "Ficha de producto con videos a buen tamaño"
+          ]
+        },
+        {
+          "name": "Fase 2 · Servicios",
+          "price": "$650.000",
+          "unit": "COP",
+          "items": [
+            "13 horas",
+            "Página general y 15 páginas de servicio",
+            "Plantilla administrable desde Shopify",
+            "Arranca con el diseño final de servicios"
+          ]
+        },
+        {
+          "name": "Fase 3 · Fórmulas magistrales",
+          "price": "$900.000",
+          "unit": "COP",
+          "items": [
+            "18 horas",
+            "Fórmula obligatoria y validación antes del despacho",
+            "Opción «Otro» como cotización sin cobro",
+            "Puede arrancar de inmediato"
+          ]
+        },
+        {
+          "name": "Fase 4 · Cashback y carrito",
+          "price": "$1.450.000",
+          "unit": "COP",
+          "items": [
+            "29 horas",
+            "Cashback del 2 % y carrito con sugerencias",
+            "Saldos y fechas en carrito, checkout y cuenta",
+            "Puede arrancar de inmediato"
+          ]
+        }
+      ],
+      "notes": {
+        "heading": "Ten en cuenta",
+        "items": [
+          "Las cuatro fases suman $5.950.000 COP.",
+          "El plan de Shopify, las apps de pago y las comisiones de la pasarela los asume DermaPau.",
+          "Valores en pesos colombianos (COP). Vigencia de 30 días calendario."
+        ]
+      },
+      "tags": [
+        "Pesos colombianos (COP)"
+      ]
+    },
+    {
+      "role": "cronograma",
+      "eyebrow": "Cronograma",
+      "title": "Fórmulas y Cashback arrancan ya; el diseño, al aprobarse.",
+      "steps": [
+        {
+          "when": "Semanas 1 a 2",
+          "title": "Fórmulas magistrales",
+          "text": "Página, carga de fórmulas, validación y opción «Otro».",
+          "hours": {
+            "1": 0,
+            "2": 0,
+            "3": 18,
+            "4": 0
+          }
+        },
+        {
+          "when": "Semanas 1 a 2",
+          "title": "Cashback y carrito",
+          "text": "Reglas del Cashback, saldos, carrito con sugerencias y checkout.",
+          "hours": {
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "4": 29
+          }
+        },
+        {
+          "when": "Semanas 1 a 3 tras el diseño",
+          "title": "Nuevo diseño y vitrinas",
+          "text": "Montaje del diseño aprobado, vitrinas, videos y contenido.",
+          "hours": {
+            "1": 59,
+            "2": 0,
+            "3": 0,
+            "4": 0
+          }
+        },
+        {
+          "when": "Semana 1 tras el diseño",
+          "title": "Servicios",
+          "text": "Página general y las 15 páginas de servicio.",
+          "hours": {
+            "1": 0,
+            "2": 13,
+            "3": 0,
+            "4": 0
+          }
+        }
+      ],
+      "callout": {
+        "eyebrow": "Fecha clave",
+        "text": "Los plazos del diseño y de servicios cuentan desde que DermaPau aprueba cada diseño final."
+      }
+    },
+    {
+      "role": "requisitos",
+      "eyebrow": "Para arrancar",
+      "title": "Lo que necesitamos de DermaPau y lo que queda por fuera.",
+      "left": {
+        "heading": "Lo que necesitamos de DermaPau",
+        "items": [
+          "Diseños finales aprobados de la tienda y de servicios.",
+          "Top 10 de Juanse, combinaciones de rutina, sellos y descripciones corregidas.",
+          "Contenido de los 15 servicios y listado de preparados con precios.",
+          "Políticas del Cashback del gerente y videos con sus portadas.",
+          "Acceso de colaborador a Shopify."
+        ]
+      },
+      "right": {
+        "heading": "No incluido",
+        "out": true,
+        "items": [
+          "Diseño gráfico de las páginas: lo entrega el diseñador.",
+          "Plan de Shopify, licencias de apps y comisiones de la pasarela.",
+          "Producción de fotos, videos y textos.",
+          "Más de 100 referencias o carga masiva de combinaciones.",
+          "Requisitos legales de la venta de preparados: los asume DermaPau."
+        ]
+      }
+    },
+    {
+      "role": "cierre",
+      "eyebrow": "Siguiente paso",
+      "title": "Aprueba las fases 3 y 4 y arrancamos esta semana.",
+      "summary": [
+        [
+          "Fase 1 · Nuevo diseño y vitrinas",
+          "$2.950.000 COP"
+        ],
+        [
+          "Fase 2 · Servicios",
+          "$650.000 COP"
+        ],
+        [
+          "Fase 3 · Fórmulas magistrales",
+          "$900.000 COP"
+        ],
+        [
+          "Fase 4 · Cashback y carrito",
+          "$1.450.000 COP"
+        ],
+        [
+          "Vigencia",
+          "30 días calendario"
+        ]
+      ]
+    }
+  ]
+}

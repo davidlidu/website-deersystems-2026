@@ -70,6 +70,7 @@ propuestas/
       images.ts           Capturas e imágenes pegadas en comentarios y notas (guardadas en el servidor)
       reviews.ts          Entregas al cliente: aprobar o pedir ajustes, rondas incluidas, detección con IA
       mcp.ts              Servidor MCP para Claude, OAuth 2.1 y tokens personales
+      cotizador.ts        Cotizador en línea: corre cotizador/generar_propuesta.py y publica la propuesta
       work.ts             Tareas, fases, notas, bitácora
       updates.ts          Avances diarios con IA, destinatarios, envío automático a las 5:00 p. m.
       reports.ts          Informes parciales y de cierre con IA, PDF imprimible, envío

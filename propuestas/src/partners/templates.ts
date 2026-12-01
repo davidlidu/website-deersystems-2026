@@ -540,6 +540,8 @@ const BUNDLED = readFileSync(new URL('./plantilla-propuesta.html', import.meta.u
 const DESIGN_FILE = join(DATA_DIR, 'cotizador', 'plantilla-propuesta.html');
 let design: string | null = existsSync(DESIGN_FILE) ? readFileSync(DESIGN_FILE, 'utf8') : null;
 const plantilla = () => design ?? BUNDLED;
+/** El diseño activo (el subido en Partners o el del código); lo usa también el cotizador en línea. */
+export const plantillaActiva = plantilla;
 
 /** Una plantilla del cotizador sirve si trae el bloque de datos y el de SEO que llena el generador. */
 function checkDesign(html: string): void {
