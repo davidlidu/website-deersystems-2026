@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { accountSummary, api, docDate, formatDateTime, formatMoney, useApi, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
+import { accountSummary, api, docDate, formatDateTime, formatMoney, navigate, useApi, useLocation, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
 import { Empty, ErrorBox, Link, Loading, PageHead, SecretBox, useAction, useToast } from '../ui';
 import { InvoiceStatus } from './billing/InvoiceStatus';
 import { useUngroup } from './billing/GroupBar';
@@ -10,6 +10,7 @@ import { ProjectCard } from './Home';
 import { ClientPeople, type ClientAccount } from './ClientPeople';
 import { AskAi } from './ClientAsk';
 import { AnswersDialog, LinkList, type LinkSummary } from './Forms';
+import { ClientDocs } from './ClientDocs';
 
 interface ClientDetail {
   id: number;
@@ -346,11 +347,14 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
   const [secret, setSecret] = useState<{ password: string; mailed: boolean; error?: string } | null>(null);
   const { busy, run } = useAction();
   const toast = useToast();
+  const { query } = useLocation();
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const c = data!;
   const owner = me.role === 'owner';
+  // Pestañas (solo el administrador): el resumen del cliente y su documentación.
+  const tab = owner && query.get('tab') === 'documentos' ? 'documentos' : 'resumen';
 
   const resetPassword = () => {
     if (!confirm(`¿Generar una contraseña nueva para ${c.email}?\n\nLa actual deja de funcionar y se le envía la nueva por correo.`)) return;
@@ -439,6 +443,20 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
           />
         )}
       </PageHead>
+      {owner && (
+        <div className="segmented tpl-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'resumen'} className={tab === 'resumen' ? 'is-active' : ''} onClick={() => navigate(`/clientes/${c.id}`)}>
+            Resumen
+          </button>
+          <button role="tab" aria-selected={tab === 'documentos'} className={tab === 'documentos' ? 'is-active' : ''} onClick={() => navigate(`/clientes/${c.id}?tab=documentos`)}>
+            Documentación
+          </button>
+        </div>
+      )}
+      {tab === 'documentos' ? (
+        <ClientDocs clientId={c.id} clientName={c.name} clientEmail={c.email} projects={c.projects} />
+      ) : (
+        <>
       {owner && <AskAi clientId={c.id} />}
       <section className="section">
         <div className="section__head">
@@ -455,6 +473,8 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
       {owner && c.account && <ClientPeople clientId={c.id} accounts={c.accounts} projects={c.projects} onChange={reload} />}
       {owner && <ClientStatement clientId={c.id} />}
       {owner && <BillingData key={c.id} c={c} onSaved={reload} />}
+        </>
+      )}
     </>
   );
 }

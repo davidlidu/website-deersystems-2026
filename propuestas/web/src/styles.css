@@ -9775,3 +9775,71 @@ ul.scope-history__reason {
   resize: vertical;
   line-height: 1.55;
 }
+
+/* Documentación del cliente */
+.cdocs-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  margin: 10px 0 14px;
+}
+
+.cdocs-add .field {
+  min-width: 200px;
+  flex: 1 1 200px;
+}
+
+.cdoc {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 190px 190px auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.cdoc__main {
+  display: grid;
+  min-width: 0;
+}
+
+.cdoc__main a {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.cdoc__main small {
+  color: var(--mute);
+  font-size: 0.76rem;
+}
+
+.cdoc .input--chip select {
+  width: 100%;
+}
+
+@media (max-width: 860px) {
+  .cdoc {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .cdoc > .input,
+  .cdoc > .actions {
+    grid-column: 2;
+  }
+}
+
+.cdocs-add__share {
+  flex-basis: 100%;
+  font-size: 0.86rem;
+}
+
+.cdoc__tags {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+}
+
+.cdoc--client {
+  grid-template-columns: minmax(0, 1fr) 190px 190px auto;
+}
