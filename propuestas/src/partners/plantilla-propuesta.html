@@ -294,8 +294,96 @@ body.menu-open .drawer{transform:none;visibility:visible}
   #progress{transition:none}
 }
 
+
+/* ---------- Liquid glass: fondo vivo y superficies de vidrio ---------- */
+:root{
+  --glass:linear-gradient(145deg,rgba(255,255,255,.085) 0%,rgba(255,255,255,.03) 45%,rgba(255,255,255,.015) 100%);
+  --glass-strong:linear-gradient(145deg,rgba(255,255,255,.12) 0%,rgba(255,255,255,.05) 50%,rgba(255,255,255,.025) 100%);
+  --glass-edge:rgba(255,255,255,.11);
+  --glass-blur:blur(22px) saturate(165%);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(255,255,255,.04),0 18px 40px -22px rgba(0,0,0,.65);
+}
+body{background:transparent}
+body::before{content:"";position:fixed;inset:-20vmax;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(38vmax 38vmax at 18% 22%,color-mix(in srgb,var(--verde) 22%,transparent),transparent 62%),
+    radial-gradient(34vmax 34vmax at 82% 30%,color-mix(in srgb,var(--cian) 24%,transparent),transparent 60%),
+    radial-gradient(30vmax 30vmax at 60% 85%,color-mix(in srgb,var(--violeta) 26%,transparent),transparent 62%);
+  filter:blur(40px);animation:aurora 28s ease-in-out infinite alternate}
+@keyframes aurora{0%{transform:translate3d(0,0,0) rotate(0)}50%{transform:translate3d(3vmax,-2vmax,0) rotate(8deg)}100%{transform:translate3d(-3vmax,2vmax,0) rotate(-6deg)}}
+html{background:var(--canvas)}
+.slide,.slide.soft{background:transparent}
+.slide.soft::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--canvas-soft) 45%,transparent)}
+
+.ds-card,.card,.tbl{position:relative}
+.ds-card,.card,.tbl,.drawer,.qr-card{background:var(--glass);border:1px solid var(--glass-edge);
+  -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:var(--glass-shadow)}
+.ds-card,.card{border-radius:var(--radius-lg);isolation:isolate;transition:transform .45s var(--ease),box-shadow .45s var(--ease),border-color .45s var(--ease)}
+.tbl{border-radius:var(--radius-lg)}
+/* Borde especular: brillo en la esquina superior que se desvanece */
+.ds-card::before,.card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:-1;
+  background:linear-gradient(135deg,rgba(255,255,255,.38),rgba(255,255,255,.04) 35%,transparent 60%,color-mix(in srgb,var(--cian) 35%,transparent));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+/* Reflejo que cruza la tarjeta al pasar el cursor */
+.ds-card::after,.card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;overflow:hidden;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.10) 48%,transparent 60%);background-size:250% 100%;background-position:120% 0;
+  transition:background-position .9s var(--ease)}
+@media (hover:hover){
+  .ds-card:hover,.card:hover{transform:translateY(-3px);border-color:rgba(255,255,255,.2);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 26px 50px -24px rgba(0,0,0,.75),0 0 0 1px color-mix(in srgb,var(--cian) 18%,transparent)}
+  .ds-card:hover::after,.card:hover::after{background-position:-40% 0}
+}
+th,tfoot td,tr.grp td{background:rgba(255,255,255,.045)}
+td{border-top-color:rgba(255,255,255,.06)}
+tbody tr{transition:background .25s var(--ease)}
+tbody tr:hover td{background:rgba(255,255,255,.035)}
+
+.topbar{background:linear-gradient(180deg,rgba(5,25,35,.72),rgba(5,25,35,.48));-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);
+  border-bottom:1px solid transparent;border-image:linear-gradient(90deg,transparent,rgba(255,255,255,.18),transparent) 1}
+.ds-btn{border-radius:var(--radius-pill);transition:transform .25s var(--ease),box-shadow .25s var(--ease),background .2s var(--ease),border-color .2s var(--ease)}
+.ds-btn--primary{background:linear-gradient(180deg,#9be77b 0%,var(--verde) 55%,var(--verde-profundo) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 24px -10px color-mix(in srgb,var(--verde) 70%,transparent)}
+.ds-btn--primary:hover{transform:translateY(-1px);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 14px 30px -10px color-mix(in srgb,var(--verde) 80%,transparent)}
+.ds-btn--outline{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.14);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.ds-btn--outline:hover{background:rgba(255,255,255,.09);border-color:color-mix(in srgb,var(--cian) 60%,transparent)}
+.ds-chip{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px color-mix(in srgb,var(--verde) 22%,transparent)}
+.ds-chip--ai{background:linear-gradient(135deg,#9b3ce0,var(--violeta));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 18px -8px var(--violeta)}
+
+/* Cifras con brillo que recorre el degradado */
+.figure.grad,.grad{background-size:220% 100%;animation:sheen 7s ease-in-out infinite}
+@keyframes sheen{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.bar{box-shadow:0 0 18px color-mix(in srgb,var(--cian) 55%,transparent)}
+#progress{box-shadow:0 0 12px color-mix(in srgb,var(--cian) 70%,transparent)}
+.node{background:rgba(5,25,35,.6);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 0 0 4px color-mix(in srgb,var(--cian) 12%,transparent),0 0 16px color-mix(in srgb,var(--cian) 35%,transparent)}
+.tl li:last-child .node{box-shadow:0 0 0 4px color-mix(in srgb,var(--verde) 16%,transparent),0 0 20px color-mix(in srgb,var(--verde) 50%,transparent)}
+.tl li::after{background:linear-gradient(90deg,var(--cian),color-mix(in srgb,var(--cian) 20%,transparent))}
+.scrim{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.drawer{border-radius:var(--radius-lg) 0 0 var(--radius-lg);border-right:0}
+.drawer a[aria-current="true"],.drawer a:hover{background:rgba(255,255,255,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.qr-frame{box-shadow:0 0 0 1px rgba(255,255,255,.4),0 16px 40px -18px rgba(0,0,0,.7)}
+/* Entrada con desenfoque, más suave que un simple fundido */
+.rv{filter:blur(6px);transition:opacity .7s var(--ease),transform .7s var(--ease),filter .7s var(--ease)}
+.slide.in .rv{filter:none}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .ds-card,.card,.tbl,.drawer,.qr-card{background:color-mix(in srgb,var(--pizarra) 70%,var(--canvas))}
+}
+@media (prefers-reduced-motion:reduce){
+  body::before,.grad,.figure.grad{animation:none}
+  .rv{filter:none}
+  .ds-card,.card{transition:none}
+  .ds-card:hover,.card:hover{transform:none}
+}
+
 /* ---------- PDF / impresión: una página 16:9 por diapositiva ---------- */
 @media print{
+  body::before{display:none}
+  body{background:var(--canvas)}
+  .slide{background:var(--canvas)!important}
+  .slide.soft{background:var(--canvas-soft)!important}
+  .ds-card,.card,.tbl,.qr-card{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:#0e2633!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)!important;transform:none!important}
+  .ds-card::after,.card::after{display:none}
+  .grad{animation:none!important}
+  .rv{filter:none!important}
   tr.sub{display:table-row!important}
   tr.grp .chev{transform:rotate(45deg)}
   @page{size:1280px 720px;margin:0}

@@ -974,9 +974,9 @@ function DesignCard() {
         <strong>Diseño de las propuestas: plantilla del Cotizador 2026</strong>
         <p className="hint">
           {data.custom && data.updatedAt
-            ? `Usando la que subiste el ${new Date(data.updatedAt).toLocaleString('es-CO', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}.`
-            : 'Usando la que viene con el sistema.'}{' '}
-          Si cambias la plantilla-propuesta.html del cotizador (Documentos Empresa/Cotizador-2026-DeerSystems), súbela aquí. Las propuestas ya publicadas no cambian.
+            ? `Usando una de prueba que subiste el ${new Date(data.updatedAt).toLocaleString('es-CO', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}: vale hasta el próximo despliegue que cambie la del repositorio.`
+            : 'Usando la del repositorio (website-deersystems-2026): se actualiza sola en cada despliegue.'}{' '}
+          Los cambios definitivos se hacen en el repositorio. Subir una aquí sirve para probarla. Las propuestas ya publicadas no cambian.
         </p>
       </div>
       <span className="actions actions--tight">

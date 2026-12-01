@@ -24,14 +24,36 @@ Solo genera sin preguntar cuando la solicitud ya responde todo lo anterior, o cu
 
 ### Nombre de la propuesta
 
-`meta.titulo` es el nombre de la propuesta: aparece en la portada, en la pestaña del navegador y en la vista previa al compartir el enlace (WhatsApp, LinkedIn, correo). Debe ser **llamativo y estratégico**, no una descripción técnica.
+`meta.titulo` es el nombre de la propuesta: aparece en la portada, en la pestaña del navegador y en la vista previa al compartir el enlace (WhatsApp, LinkedIn, correo). Es copy de venta: **corto, llamativo y con gancho**.
 
-- Nombra el **resultado de negocio** que obtiene el cliente, no la herramienta. Mal: "Sitio web WordPress de Ivory". Bien: "Ivory, la agencia que se vende sola en internet".
-- Incluye el nombre del cliente y, cuando aporte, una cifra o un gancho concreto (tiempo de entrega, canal, meta).
-- Máximo 8 a 10 palabras, sin emojis, sin signos de exclamación, sin promesas que el alcance no cumpla.
-- Mantén coherencia con el titular de la portada (`title` + `accent`): el nombre engancha, la portada desarrolla el beneficio.
+- **Máximo 7 palabras.** Si no cabe en una línea de WhatsApp, sobra.
+- Nombra el **resultado** que gana el cliente, no la herramienta. Mal: "Rediseño y funcionalidades Shopify para DermaPau". Bien: "DermaPau vende más y fideliza".
+- Usa una de estas fórmulas y elige la más fuerte:
+  - **Cliente + verbo de resultado:** "Ivory se vende sola", "DermaPau vende más y fideliza".
+  - **Promesa con cifra o plazo:** "Tu tienda lista en 6 semanas", "35 sedes, un clic".
+  - **Antes → después:** "Del mapa a la caja", "De la consulta al carrito".
+- Verbos activos y concretos (vende, llena, cierra, duplica, recupera). Nada de "solución integral", "propuesta de", "servicios de", "implementación de".
+- Incluye el nombre del cliente cuando quepa sin pasar de 7 palabras.
+- Sin emojis, sin signos de exclamación y sin promesas que el alcance no cumpla.
+- Ofrece siempre **3 opciones** al usuario cuando el nombre no venga dado, cada una con una fórmula distinta.
+- El titular de la portada (`title` + `accent`) desarrolla el beneficio: el nombre engancha, la portada explica. El `accent` también es corto (máximo 8 palabras).
+- Los titulares de las diapositivas siguen la misma línea: una idea, frase corta con punto final, de preferencia menos de 10 palabras.
 - `meta.tipo` **sigue siendo descriptivo** (p. ej. "Sitio WordPress", "Email Marketing Brevo"): define el nombre del archivo y la URL de la propuesta, así que no lo conviertas en eslogan.
 
+### Fases, módulos u opciones
+
+Las opciones se llaman igual en toda la propuesta (menú, detalle, plan de pagos, aprobación). El generador usa `meta.etiqueta`:
+
+- `"Fase"`: trabajo por etapas que se suman. Es el valor por defecto con `"combinables": true`.
+- `"Módulo"`: piezas que se suman sin orden.
+- `"Plan"`: planes excluyentes (Básico, Estándar…).
+- `"Opción"`: alternativas excluyentes. Es el valor por defecto sin `combinables`.
+
+Escribe los chips, tarjetas y nombres de los planes con la misma palabra ("Fase 1", "Fase 1 · Nuevo diseño"). Con fases, la columna del cronograma en el detalle sale como "Etapa" para no confundirlas.
+
+### Nombres de las secciones
+
+El menú los pone el generador, cortos y con gancho: Bienvenida, El reto, Las fases / Tus opciones, Qué incluye, Fase 1 · {nombre}, Cara a cara, Tu inversión, Cómo pagas, Dónde pagas, Ruta de trabajo, Lo que necesitamos, Por qué DeerSystems, Empecemos. Para cambiar uno solo en una propuesta usa `menu` en esa diapositiva (máximo 3 palabras).
 ---
 
 ## Regla de oro: siempre con el generador
@@ -157,7 +179,7 @@ Campos por `role` (copia la forma de `ejemplos/*.json`):
 | `portada` | `title`, `accent`, `lead` |
 | `contexto` | `eyebrow`, `title`, `left: {heading, items[]}`, `right: {eyebrow, paragraphs[]}`, `tags?` |
 | `alternativas` | `eyebrow`, `title`, `cards: [{chip, chipVariant?, title, text, items[], foot}]` |
-| `alcance` | `title`, `cards: [{title, items[]}]` (el antetítulo es siempre "Alcance general") |
+| `alcance` | `title`, `cards: [{title, items[]}]` (el antetítulo es siempre "Qué incluye") |
 | `detalle` | `option` (si hay opciones), `eyebrow`, `title`, `columns: ["Actividad", "Fase", "Horas"]`, `rows`, `total: ["Total horas", "", "15 h"]`, `aside: {eyebrow, figure, unit, text, note?: {label, warn?, text}}` |
 | `comparativo` | `eyebrow`, `title`, `columns`, `rows`, `total`, `callout: {eyebrow, text}` |
 | `inversion` | `eyebrow`, `title`, `plans: [{name, price, unit, items[]}]`, `payment?` (por defecto 50/50), `notes: {heading, items[]}` |
