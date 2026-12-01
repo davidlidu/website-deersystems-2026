@@ -24,6 +24,7 @@ import { NotesPanel } from './project/Notes';
 import { TaskDrawer, type TaskDefaults } from './project/TaskDrawer';
 import { PaymentsPanel } from './project/Payments';
 import { PlanAdjustButton } from './project/PlanAdjust';
+import type { InternalNote } from './project/ganttPdf';
 import { DeliveriesButton } from './project/Review';
 import { ReportsPanel } from './project/Reports';
 import { ScopeAiDialog } from './project/ScopeAi';
@@ -121,9 +122,17 @@ function ViewIcon({ view }: { view: View }) {
 }
 
 /** Descarga el plan de trabajo en PDF (marca, tareas por fase y cronograma) con las tareas que se ven, respetando los filtros. */
-function PlanPdfButton({ project, tasks, ownerName }: { project: ProjectDetail; tasks: Task[]; ownerName: string }) {
+function PlanPdfButton({ project, tasks, ownerName, staff }: { project: ProjectDetail; tasks: Task[]; ownerName: string; staff: boolean }) {
   const { busy, run } = useAction();
+  const [withNotes, setWithNotes] = useState(false);
   return (
+    <>
+    {/* Solo el equipo: el PDF puede llevar las notas internas de las tareas (el cliente nunca las ve ni las imprime). */}
+    {staff && (
+      <label className="check check--chip" title="Incluye en el PDF los comentarios internos (solo para el equipo). El PDF queda marcado como de uso interno.">
+        <input type="checkbox" checked={withNotes} onChange={(e) => setWithNotes(e.target.checked)} /> Con notas internas
+      </label>
+    )}
     <button
       className="btn btn--outline btn--sm"
       disabled={busy || !tasks.length}
@@ -135,12 +144,14 @@ function PlanPdfButton({ project, tasks, ownerName }: { project: ProjectDetail; 
       onClick={() =>
         run(async () => {
           const { downloadPlanPdf } = await loadChunk(() => import('./project/ganttPdf'));
-          await downloadPlanPdf(project, tasks, { filtered: tasks.length < project.tasks.length, ownerName });
+          const internalNotes = staff && withNotes ? await api<InternalNote[]>('GET', `projects/${project.id}/internal-notes`) : undefined;
+          await downloadPlanPdf(project, tasks, { filtered: tasks.length < project.tasks.length, ownerName, internalNotes });
         })
       }
     >
-      {busy ? 'Generando…' : 'Descargar PDF'}
+      {busy ? 'Generando…' : withNotes ? 'Descargar PDF interno' : 'Descargar PDF'}
     </button>
+    </>
   );
 }
 
@@ -451,7 +462,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
             <div className="actions actions--tight" data-tour="plan-actions">
               {me.role === 'owner' && plan !== 'reuniones' && <PlanAdjustButton projectId={p.id} onApplied={reload} />}
               {me.role === 'owner' && plan !== 'reuniones' && <DeliveriesButton projectId={p.id} tasks={p.tasks} onSaved={reload} />}
-              {plan !== 'reuniones' && <PlanPdfButton project={p} tasks={tasks} ownerName={me.name} />}
+              {plan !== 'reuniones' && <PlanPdfButton project={p} tasks={tasks} ownerName={me.name} staff={staff} />}
               {staff && plan !== 'reuniones' && (
                 <button className="btn btn--primary btn--sm" onClick={() => setDrawer({ taskId: null, defaults: {} })}>
                   + Nueva tarea

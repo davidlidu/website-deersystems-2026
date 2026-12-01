@@ -69,7 +69,35 @@ async function logoPng(): Promise<string | null> {
   }
 }
 
-export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opts: { filtered: boolean; ownerName?: string }): Promise<void> {
+/** Nota interna (solo el equipo) de una tarea o del proyecto (taskId null). */
+export interface InternalNote {
+  id: number;
+  taskId: number | null;
+  author: string;
+  createdAt: string;
+  body: string;
+}
+
+/** Texto plano de una nota en Markdown: sin imágenes, enlaces con su texto, sin marcas de formato. */
+const plain = (md: string) =>
+  md
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*_`>~]+/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+export async function downloadPlanPdf(
+  project: ProjectDetail,
+  tasks: Task[],
+  opts: { filtered: boolean; ownerName?: string; internalNotes?: InternalNote[] },
+): Promise<void> {
+  // Con notas internas el PDF es solo para el equipo: lo dice en cada hoja y en el nombre del archivo.
+  const internal = !!opts.internalNotes;
+  const notesOf = new Map<number, InternalNote[]>();
+  for (const n of opts.internalNotes ?? []) if (n.taskId) notesOf.set(n.taskId, [...(notesOf.get(n.taskId) ?? []), n]);
+  const projectNotes = (opts.internalNotes ?? []).filter((n) => !n.taskId);
   const [{ jsPDF }, logo] = await Promise.all([import('jspdf'), logoPng()]);
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
   const now = today();
@@ -162,10 +190,15 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
     wordmark(tx, 15.5, 16, [242, 246, 248]);
     font(7.5, 'bold');
     ink(CIAN);
-    pdf.text('PLAN DE TRABAJO', tx, 21.5);
+    pdf.text(internal ? 'PLAN DE TRABAJO · USO INTERNO' : 'PLAN DE TRABAJO', tx, 21.5);
     font(8);
     ink([185, 198, 210]);
     pdf.text(`Generado el ${formatDate(now)}`, W - M, 13, { align: 'right' });
+    if (internal) {
+      font(7.5, 'bold');
+      ink(NARANJA);
+      pdf.text('Incluye notas internas: no compartir con el cliente', W - M, 23, { align: 'right' });
+    }
     if (opts.filtered) pdf.text('Con los filtros aplicados', W - M, 18, { align: 'right' });
 
     font(17, 'bold');
@@ -203,7 +236,7 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
     const after = wordmark(M + (logo ? 7.5 : 0), M, 9, INK);
     font(7, 'bold');
     ink(MUTE);
-    pdf.text('PLAN DE TRABAJO', after + 3, M);
+    pdf.text(internal ? 'PLAN DE TRABAJO · USO INTERNO (NO COMPARTIR)' : 'PLAN DE TRABAJO', after + 3, M);
     font(7.5);
     pdf.text(fit(`${project.name} · ${project.clientName}`, 150), W - M, M, { align: 'right' });
     draw(LINE);
@@ -262,6 +295,30 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
     .filter((g) => g.tasks.length)
     .map((g) => ({ ...g, tasks: [...g.tasks].sort(byStart) }));
 
+  /** Una nota interna: «Nota interna · autor · fecha» y el texto, en gris, con salto de página si hace falta. */
+  const noteBlock = (n: InternalNote, y0: number, x0: number) => {
+    let y = y0;
+    const width = W - M - x0 - 2;
+    font(6.8);
+    const lines = (pdf.splitTextToSize(plain(n.body).slice(0, 1500), width) as string[]).slice(0, 14);
+    const head = `Nota interna · ${n.author} · ${formatDate(n.createdAt.slice(0, 10))}`;
+    if (y + 4 + Math.min(lines.length, 3) * 3.1 > BOTTOM) y = newPage();
+    fill(NARANJA);
+    pdf.rect(x0 - 2.2, y + 1, 0.6, 2.6 + lines.length * 3.1, 'F');
+    font(6.3, 'bold');
+    ink(NARANJA);
+    pdf.text(head, x0, y + 3.1);
+    y += 4.2;
+    font(6.8);
+    ink(MUTE);
+    for (const line of lines) {
+      if (y + 3.1 > BOTTOM) y = newPage();
+      pdf.text(line, x0, y + 2.2);
+      y += 3.1;
+    }
+    return y + 1.2;
+  };
+
   const taskList = () => {
     let y = section(cover() + 4, 1, 'Tareas por fase', `${tasks.length} tareas · ${listGroups.length} ${listGroups.length === 1 ? 'fase' : 'fases'}`);
     y = tableHead(y);
@@ -313,12 +370,25 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
         pdf.text(t.startDate ? short(t.startDate) : '—', C.start, mid + 1.1);
         ink(late ? CORAL : t.dueDate ? INK : MUTE);
         pdf.text(t.dueDate ? short(t.dueDate) : '—', C.end, mid + 1.1);
+        y += ROW;
+        // Notas internas de la tarea (solo en el PDF para el equipo), debajo de la fila.
+        for (const n of notesOf.get(t.id) ?? []) y = noteBlock(n, y, C.title);
         draw(LINE);
         pdf.setLineWidth(0.1);
-        pdf.line(M, y + ROW, W - M, y + ROW);
-        y += ROW;
+        pdf.line(M, y, W - M, y);
       }
       y += 1.5;
+    }
+    // Notas internas del proyecto (no de una tarea).
+    if (projectNotes.length) {
+      if (y + 14 > BOTTOM) y = newPage();
+      // Subtítulo dentro de «Tareas por fase» (no es una sección numerada).
+      y += 6;
+      font(9.5, 'bold');
+      ink(NARANJA);
+      pdf.text(`Notas internas del proyecto (${projectNotes.length}) · solo el equipo`, M, y);
+      y += 3;
+      for (const n of projectNotes) y = noteBlock(n, y, M + 2);
     }
     if (!tasks.length) {
       font(9);
@@ -529,5 +599,5 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
     pdf.text(`Página ${i} de ${count}`, W - M, H - 6, { align: 'right' });
   }
 
-  pdf.save(`Plan de trabajo ${project.name}.pdf`.replace(/[\\/:*?"<>|]+/g, '-'));
+  pdf.save(`Plan de trabajo ${project.name}${internal ? ' (interno, con notas)' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, '-'));
 }
