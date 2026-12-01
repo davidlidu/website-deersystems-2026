@@ -9769,3 +9769,9 @@ ul.scope-history__reason {
   text-transform: none;
   letter-spacing: 0;
 }
+
+.task-desc {
+  min-height: 12rem;
+  resize: vertical;
+  line-height: 1.55;
+}

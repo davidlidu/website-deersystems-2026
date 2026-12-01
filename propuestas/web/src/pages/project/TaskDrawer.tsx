@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   api,
   CLIENT_STATUSES,
@@ -382,7 +382,7 @@ export function TaskDrawer({
             )}
             <label className="field">
               <span className="field__label">Descripción y criterio de terminado</span>
-              <textarea rows={5} value={form.description} onChange={(e) => set({ description: e.target.value })} />
+              <AutoTextarea value={form.description} onChange={(v) => set({ description: v })} />
             </label>
             <div className="actions actions--tight">
               <button className="btn btn--primary btn--sm" disabled={busy || !dirty} onClick={save}>
@@ -479,4 +479,19 @@ export function TaskDrawer({
       </aside>
     </div>
   );
+}
+
+/**
+ * Descripción de la tarea: crece con el texto para leerla completa sin hacer scroll dentro del cuadro
+ * (mínimo 10 líneas, máximo el 60 % de la pantalla; desde ahí, scroll interno). También se puede estirar a mano.
+ */
+function AutoTextarea({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight + 2, Math.round(window.innerHeight * 0.6))}px`;
+  }, [value]);
+  return <textarea ref={ref} rows={10} className="task-desc" value={value} onChange={(e) => onChange(e.target.value)} />;
 }
