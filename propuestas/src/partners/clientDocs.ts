@@ -1,0 +1,290 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { extname } from 'node:path';
+import { Readable } from 'node:stream';
+import { db as sqlite } from '../db.ts';
+import * as google from '../google.ts';
+import { HttpError, json, MIME, readBody, readJson } from '../http.ts';
+import { brandedMessage } from '../mail.ts';
+import type { Viewer } from './auth.ts';
+import { actor, requireOwner, str } from './common.ts';
+import * as db from './db.ts';
+
+/**
+ * Documentación del cliente: contratos, RUT, cámara de comercio, documentos legales, presentaciones… Todo lo que es del
+ * cliente y no de una tarea. Se guarda en su carpeta de Drive (DeerSystems Partners / Cliente / Documentación) o se
+ * enlaza desde tu Drive con el selector. Cada documento tiene una categoría y, si es de un proyecto, ese proyecto.
+ * Solo el administrador lo ve y lo maneja; se puede enviar por correo como adjunto.
+ */
+
+export const CATEGORIES = ['contrato', 'rut', 'legal', 'presentacion', 'propuesta', 'factura', 'tecnico', 'otro'] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS client_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    category TEXT NOT NULL DEFAULT 'otro',
+    name TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    drive_file_id TEXT NOT NULL,
+    drive_url TEXT,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    linked INTEGER NOT NULL DEFAULT 0,
+    author_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS client_documents_client ON client_documents(client_id, id);
+`);
+
+interface Row {
+  id: number;
+  client_id: number;
+  project_id: number | null;
+  category: string;
+  name: string;
+  note: string;
+  drive_file_id: string;
+  drive_url: string | null;
+  mime: string;
+  size: number;
+  linked: number;
+  author_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const MAX_FILE = 50 * 1024 * 1024;
+/** Lo que cabe adjunto en un correo de Gmail (25 MB, con margen por la codificación). */
+const MAX_MAIL = 18 * 1024 * 1024;
+const now = () => new Date().toISOString();
+const category = (v: unknown): Category => (CATEGORIES.includes(v as Category) ? (v as Category) : 'otro');
+const get = (id: number) => sqlite.prepare('SELECT * FROM client_documents WHERE id = ?').get(id) as unknown as Row | undefined;
+const driveError = (err: unknown) => (err instanceof google.GoogleError ? new HttpError(502, err.message) : (err as Error));
+
+function view(r: Row) {
+  return {
+    id: r.id,
+    clientId: r.client_id,
+    projectId: r.project_id,
+    projectName: r.project_id ? (db.getProject(r.project_id)?.name ?? null) : null,
+    category: r.category,
+    name: r.name,
+    note: r.note,
+    mime: r.mime,
+    size: r.size,
+    linked: !!r.linked,
+    url: r.drive_url ?? google.fileUrl(r.drive_file_id),
+    authorName: r.author_name,
+    createdAt: r.created_at,
+  };
+}
+
+/** El proyecto, si es de este cliente; null = documento general del cliente. */
+function projectOf(clientId: number, v: unknown): number | null {
+  const id = Number(v);
+  if (!id) return null;
+  const p = db.getProject(id);
+  if (!p || p.client_id !== clientId) throw new HttpError(400, 'Ese proyecto no es de este cliente.');
+  return p.id;
+}
+
+/** Carpeta «Documentación» dentro de la del cliente en Drive. Se crea la primera vez. */
+async function docsFolder(client: db.Client): Promise<string> {
+  const root = await google.rootFolder();
+  const clientFolder = await google.ensureFolder(db.clientFolder(client.id), client.name, root.id, (id) => db.setClientFolder(client.id, id));
+  const key = `client_docs_folder:${client.id}`;
+  return google.ensureFolder(db.getSetting<string>(key), 'Documentación', clientFolder, (id) => db.setSetting(key, id));
+}
+
+/** El contenido para adjuntarlo a un correo: los Documentos, Hojas y Presentaciones de Google se exportan a PDF. */
+async function content(r: Row): Promise<{ name: string; mime: string; data: Buffer }> {
+  const native = google.isGoogleNative(r.mime);
+  const res = native ? await google.exportPdf(r.drive_file_id) : await google.downloadFile(r.drive_file_id);
+  if (!res.ok) throw new google.GoogleError(`Drive ${res.status}: no se pudo leer «${r.name}».`);
+  return { name: native ? `${r.name}.pdf` : r.name, mime: native ? 'application/pdf' : r.mime, data: Buffer.from(await res.arrayBuffer()) };
+}
+
+export async function handleClientDocs(route: string, id: number, req: IncomingMessage, res: ServerResponse, v: Viewer, url: URL): Promise<boolean> {
+  if (!route.includes('documents')) return false;
+  switch (route) {
+    case 'GET clients/:id/documents': {
+      requireOwner(v);
+      if (!db.getClient(id)) throw new HttpError(404, 'El cliente no existe.');
+      const rows = sqlite.prepare('SELECT * FROM client_documents WHERE client_id = ? ORDER BY created_at DESC, id DESC').all(id) as unknown as Row[];
+      json(res, 200, rows.map(view));
+      return true;
+    }
+
+    // Subir un archivo: va a la carpeta «Documentación» del cliente en Drive.
+    case 'POST clients/:id/documents': {
+      requireOwner(v);
+      const client = db.getClient(id);
+      if (!client) throw new HttpError(404, 'El cliente no existe.');
+      if (!google.connectionStatus().connected) throw new HttpError(503, 'Los documentos se guardan en Google Drive, que aún no está conectado.');
+      const name = (url.searchParams.get('filename') ?? '').trim().replace(/[\\/]/g, '-').slice(0, 200);
+      if (!name) throw new HttpError(400, 'Falta el nombre del archivo.');
+      const projectId = projectOf(client.id, url.searchParams.get('projectId'));
+      const data = await readBody(req, MAX_FILE);
+      if (!data.length) throw new HttpError(400, 'El archivo está vacío.');
+      const declared = String(req.headers['content-type'] ?? '').split(';')[0].trim();
+      const mime = declared && declared !== 'application/octet-stream' ? declared : (MIME[extname(name).toLowerCase()]?.split(';')[0] ?? 'application/octet-stream');
+      let file: google.DriveFile;
+      try {
+        file = await google.uploadFile(await docsFolder(client), name, mime, data);
+      } catch (err) {
+        throw driveError(err);
+      }
+      const t = now();
+      const r = sqlite
+        .prepare(
+          `INSERT INTO client_documents (client_id, project_id, category, name, note, drive_file_id, drive_url, mime, size, linked, author_name, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+        )
+        .run(client.id, projectId, category(url.searchParams.get('category')), name, str(url.searchParams.get('note'), 300), file.id, file.webViewLink ?? null, mime, data.length, actor(v).name, t, t);
+      json(res, 201, view(get(Number(r.lastInsertRowid))!));
+      return true;
+    }
+
+    // Enlazar archivos de tu Drive (elegidos con el selector): no se copian; quitarlos de aquí no los borra de Drive.
+    case 'POST clients/:id/documents/drive': {
+      requireOwner(v);
+      const client = db.getClient(id);
+      if (!client) throw new HttpError(404, 'El cliente no existe.');
+      const body = await readJson(req);
+      const ids = (Array.isArray(body.fileIds) ? body.fileIds : []).filter((x): x is string => typeof x === 'string' && /^[\w-]{10,}$/.test(x)).slice(0, 20);
+      if (!ids.length) throw new HttpError(400, 'No llegó ningún archivo.');
+      const projectId = projectOf(client.id, body.projectId);
+      const out = [];
+      for (const fid of ids) {
+        let m: google.DriveFile;
+        try {
+          m = await google.fileMeta(fid);
+        } catch (err) {
+          throw driveError(err);
+        }
+        const t = now();
+        const r = sqlite
+          .prepare(
+            `INSERT INTO client_documents (client_id, project_id, category, name, note, drive_file_id, drive_url, mime, size, linked, author_name, created_at, updated_at)
+             VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, 1, ?, ?, ?)`,
+          )
+          .run(client.id, projectId, category(body.category), m.name || 'Documento de Drive', m.id ?? fid, m.webViewLink ?? null, m.mimeType ?? 'application/octet-stream', Number(m.size) || 0, actor(v).name, t, t);
+        out.push(view(get(Number(r.lastInsertRowid))!));
+      }
+      json(res, 201, out);
+      return true;
+    }
+
+    // Cambiar la categoría, el proyecto, el nombre o la nota.
+    case 'PATCH client-documents/:id': {
+      requireOwner(v);
+      const r = get(id);
+      if (!r) throw new HttpError(404, 'El documento no existe.');
+      const body = await readJson(req);
+      const next = {
+        category: body.category !== undefined ? category(body.category) : r.category,
+        project_id: body.projectId !== undefined ? projectOf(r.client_id, body.projectId) : r.project_id,
+        name: typeof body.name === 'string' && body.name.trim() ? str(body.name, 200) : r.name,
+        note: typeof body.note === 'string' ? str(body.note, 300) : r.note,
+      };
+      sqlite
+        .prepare('UPDATE client_documents SET category = ?, project_id = ?, name = ?, note = ?, updated_at = ? WHERE id = ?')
+        .run(next.category, next.project_id, next.name, next.note, now(), r.id);
+      json(res, 200, view(get(r.id)!));
+      return true;
+    }
+
+    // Quitar: lo subido va a la papelera de Drive (se recupera por 30 días); lo enlazado sigue en tu Drive.
+    case 'DELETE client-documents/:id': {
+      requireOwner(v);
+      const r = get(id);
+      if (!r) throw new HttpError(404, 'El documento no existe.');
+      if (!r.linked) {
+        try {
+          await google.trashFile(r.drive_file_id);
+        } catch (err) {
+          console.warn(`Drive: no se pudo mandar a la papelera «${r.name}»:`, (err as Error).message);
+        }
+      }
+      sqlite.prepare('DELETE FROM client_documents WHERE id = ?').run(r.id);
+      json(res, 200, { ok: true });
+      return true;
+    }
+
+    case 'GET client-documents/:id/download': {
+      requireOwner(v);
+      const r = get(id);
+      if (!r) throw new HttpError(404, 'El documento no existe.');
+      const native = google.isGoogleNative(r.mime);
+      let d: Response;
+      try {
+        d = native ? await google.exportPdf(r.drive_file_id) : await google.downloadFile(r.drive_file_id);
+      } catch (err) {
+        throw driveError(err);
+      }
+      const name = native ? `${r.name}.pdf` : r.name;
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      if (d.body) Readable.fromWeb(d.body as import('node:stream/web').ReadableStream).pipe(res);
+      else res.end();
+      return true;
+    }
+
+    // Enviar uno o varios documentos por correo, como adjuntos, con la marca de DeerSystems.
+    case 'POST client-documents/send': {
+      requireOwner(v);
+      if (!google.connectionStatus().connected) throw new HttpError(409, 'Conecta Google en Configuración para enviar correos.');
+      const body = await readJson(req);
+      const rows = (Array.isArray(body.ids) ? body.ids : []).map((x) => get(Number(x))).filter((x): x is Row => !!x);
+      if (!rows.length) throw new HttpError(400, 'Elige al menos un documento.');
+      const list = (v2: unknown) =>
+        [...new Set(String(Array.isArray(v2) ? v2.join(',') : (v2 ?? '')).split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+      const to = list(body.to);
+      const cc = list(body.cc).filter((e) => !to.includes(e));
+      const bad = [...to, ...cc].find((e) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+      if (!to.length) throw new HttpError(400, 'Escribe al menos un correo de destino.');
+      if (bad) throw new HttpError(400, `Revisa el correo: ${bad}`);
+      if (to.length + cc.length > 20) throw new HttpError(400, 'Máximo 20 destinatarios.');
+      const files = [];
+      let total = 0;
+      for (const r of rows) {
+        let f;
+        try {
+          f = await content(r);
+        } catch (err) {
+          throw driveError(err);
+        }
+        total += f.data.length;
+        if (total > MAX_MAIL) throw new HttpError(413, 'Los documentos pesan más de lo que cabe en un correo (18 MB). Envía menos o compártelos por enlace de Drive.');
+        files.push({ name: f.name, mime: f.mime, data: f.data });
+      }
+      const subject = str(body.subject, 200) || (rows.length === 1 ? rows[0].name : `${rows.length} documentos de DeerSystems`);
+      const message = String(body.message ?? '').trim().slice(0, 6000) || `Te compartimos ${rows.length === 1 ? 'el documento adjunto' : 'los documentos adjuntos'}.`;
+      const m = brandedMessage({
+        to: to.join(', '),
+        subject,
+        eyebrow: 'Documentos',
+        title: subject,
+        body: `${message}\n\n**Adjuntos:**\n${files.map((f) => `- ${f.name}`).join('\n')}`,
+        footnote: 'Si tienes preguntas, responde este correo.',
+      });
+      if (cc.length) m.cc = cc.join(', ');
+      m.attachments = files;
+      try {
+        await google.sendMail(m);
+      } catch (err) {
+        throw driveError(err);
+      }
+      json(res, 200, { ok: true, to, cc, count: files.length });
+      return true;
+    }
+  }
+  return false;
+}
