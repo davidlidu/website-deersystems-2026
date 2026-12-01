@@ -124,8 +124,9 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
 
   const done = tasks.filter((t) => t.status === 'completada').length;
   // Responsable con nombre: la persona del cliente a cargo y, en lo de DeerSystems, la persona del equipo o el orquestador.
-  const leadName = project.people?.find((p) => p.side === 'deersystems' && p.lead)?.name ?? opts.ownerName ?? '';
-  const lead = /^deersystems$/i.test(leadName.trim()) ? '' : leadName;
+  // El orquestador del equipo del proyecto (o tu nombre). «DeerSystems (tú)» no es un nombre: queda solo «DeerSystems».
+  const realName = (n?: string | null) => (n ?? '').replace(/\s*\(t[uú]\)\s*$/i, '').trim();
+  const lead = [realName(project.people?.find((p) => p.side === 'deersystems' && p.lead)?.name), realName(opts.ownerName)].find((n) => n && !/^deersystems$/i.test(n)) ?? '';
   const who = (t: Task) =>
     t.everyone
       ? 'Todos'
