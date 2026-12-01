@@ -121,7 +121,7 @@ function ViewIcon({ view }: { view: View }) {
 }
 
 /** Descarga el plan de trabajo en PDF (marca, tareas por fase y cronograma) con las tareas que se ven, respetando los filtros. */
-function PlanPdfButton({ project, tasks }: { project: ProjectDetail; tasks: Task[] }) {
+function PlanPdfButton({ project, tasks, ownerName }: { project: ProjectDetail; tasks: Task[]; ownerName: string }) {
   const { busy, run } = useAction();
   return (
     <button
@@ -135,7 +135,7 @@ function PlanPdfButton({ project, tasks }: { project: ProjectDetail; tasks: Task
       onClick={() =>
         run(async () => {
           const { downloadPlanPdf } = await loadChunk(() => import('./project/ganttPdf'));
-          await downloadPlanPdf(project, tasks, { filtered: tasks.length < project.tasks.length });
+          await downloadPlanPdf(project, tasks, { filtered: tasks.length < project.tasks.length, ownerName });
         })
       }
     >
@@ -418,7 +418,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
             <div className="actions actions--tight" data-tour="plan-actions">
               {me.role === 'owner' && plan !== 'reuniones' && <PlanAdjustButton projectId={p.id} onApplied={reload} />}
               {me.role === 'owner' && plan !== 'reuniones' && <DeliveriesButton projectId={p.id} tasks={p.tasks} onSaved={reload} />}
-              {plan !== 'reuniones' && <PlanPdfButton project={p} tasks={tasks} />}
+              {plan !== 'reuniones' && <PlanPdfButton project={p} tasks={tasks} ownerName={me.name} />}
               {staff && plan !== 'reuniones' && (
                 <button className="btn btn--primary btn--sm" onClick={() => setDrawer({ taskId: null, defaults: {} })}>
                   + Nueva tarea

@@ -69,7 +69,7 @@ async function logoPng(): Promise<string | null> {
   }
 }
 
-export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opts: { filtered: boolean }): Promise<void> {
+export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opts: { filtered: boolean; ownerName?: string }): Promise<void> {
   const [{ jsPDF }, logo] = await Promise.all([import('jspdf'), logoPng()]);
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
   const now = today();
@@ -123,7 +123,17 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
   const unscheduled = tasks.filter((t) => !span(t));
 
   const done = tasks.filter((t) => t.status === 'completada').length;
-  const who = (t: Task) => (t.side === 'cliente' ? (t.assigneeName ? `Cliente · ${t.assigneeName}` : 'Cliente') : t.assigneeName || 'DeerSystems');
+  // Responsable con nombre: la persona del cliente a cargo y, en lo de DeerSystems, la persona del equipo o el orquestador.
+  const leadName = project.people?.find((p) => p.side === 'deersystems' && p.lead)?.name ?? opts.ownerName ?? '';
+  const lead = /^deersystems$/i.test(leadName.trim()) ? '' : leadName;
+  const who = (t: Task) =>
+    t.everyone
+      ? 'Todos'
+      : t.side === 'cliente'
+        ? t.clientAssignee
+          ? `Cliente · ${t.clientAssignee}`
+          : 'Cliente'
+        : t.assigneeName || (lead ? `DeerSystems · ${lead}` : 'DeerSystems');
 
   /** «DeerSystems» con «Deer» en verde, como en el portal. */
   const wordmark = (x0: number, y0: number, size: number, rest: RGB) => {
@@ -464,8 +474,9 @@ export async function downloadPlanPdf(project: ProjectDetail, tasks: Task[], opt
         pdf.circle(M + 2.6, mid, 0.9, 'F');
         font(7.5);
         ink(t.status === 'completada' ? MUTE : INK);
-        const who = t.side === 'cliente' ? 'Cliente' : t.assigneeName || '';
-        const meta = isOverdue(t) ? `Vencida · ${who || STATUS[t.status]}` : `${STATUS[t.status]}${who ? ` · ${who}` : ''}`;
+        // En el cronograma hay poco espacio: solo el nombre de quien la hace.
+        const owner = t.everyone ? 'Todos' : t.side === 'cliente' ? t.clientAssignee || 'Cliente' : t.assigneeName || lead || 'DeerSystems';
+        const meta = isOverdue(t) ? `Vencida · ${owner}` : `${STATUS[t.status]} · ${owner}`;
         font(6);
         const metaW = Math.min(pdf.getTextWidth(meta), 28);
         font(7.5);
