@@ -7,6 +7,8 @@ import { clearFailures, clientIp, internalOwnerCookie, rateLimited, readCookies,
 import { requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 import { clientFormsText } from './forms.ts';
+import * as cotizador from './cotizador.ts';
+import * as pdb from '../db.ts';
 
 /**
  * Servidor MCP: conecta Claude (claude.ai, la app de escritorio, el móvil o Claude Code) con el portal.
@@ -16,8 +18,8 @@ import { clientFormsText } from './forms.ts';
  *   (registro dinámico + PKCE) cuando agregas el conector en claude.ai y autorizas con tu cuenta de administrador.
  * - Cada herramienta llama a la misma API del portal como administrador (por la red interna del propio
  *   servidor), así que valida, avisa y anota en la bitácora exactamente igual que la app.
- * - Lectura de todo, y como acciones solo: crear tareas, cambiar estados y campos, y comentar. Nada de borrar
- *   ni de facturación.
+ * - Lectura de todo, y como acciones solo: crear tareas, cambiar estados y campos, comentar y generar o publicar
+ *   propuestas con el cotizador en línea (cotizador.ts). Nada de borrar ni de facturación.
  */
 
 const PARTNERS_ORIGIN = new URL(PARTNERS_URL).origin;
@@ -475,13 +477,86 @@ const TOOLS: Tool[] = [
       return { created: note(n) };
     },
   },
+  // ── Propuestas (cotizador en línea)
+  {
+    name: 'proposal_guide',
+    title: 'Guía del cotizador',
+    description:
+      'Reglas y esquema de contenido.json del Cotizador 2026 de DeerSystems, ejemplos completos y un NRO libre. Léela antes de escribir una propuesta comercial.',
+    inputSchema: schema({ examples: { type: 'boolean', description: 'Incluir los ejemplos de contenido.json (por defecto true).' } }),
+    run: async (a) => ({ nroLibre: cotizador.nroLibre(), guia: cotizador.guia(), ...(a.examples === false ? {} : { ejemplos: cotizador.ejemplos() }) }),
+  },
+  {
+    name: 'generate_proposal',
+    title: 'Generar propuesta',
+    write: true,
+    description:
+      'Corre el generador del Cotizador 2026 sobre un contenido.json. Con publish=false (por defecto) solo valida y devuelve los errores o las diapositivas. Con publish=true publica en propuestas.deersystems.net y devuelve el enlace. Para actualizar una publicada: su slug y replace=true (versión nueva en el mismo enlace).',
+    inputSchema: schema(
+      {
+        contenido: { type: 'object', description: 'El contenido.json completo: { meta, slides } (ver proposal_guide).' },
+        publish: { type: 'boolean', description: 'Publicar. Por defecto false: solo valida.' },
+        slug: { type: 'string', description: 'URL de la propuesta. Por defecto sale del nombre del archivo que arma el generador.' },
+        replace: { type: 'boolean', description: 'Si el slug ya existe, publicar como versión nueva.' },
+        note: { type: 'string', description: 'Nota de la versión (qué cambió).' },
+        clientId: { type: 'integer', description: 'Cliente de Partners al que se liga (ver list_clients).' },
+      },
+      ['contenido'],
+    ),
+    run: async (a) => {
+      try {
+        if (a.publish !== true) {
+          const r = await cotizador.generar(a.contenido);
+          return r.ok ? { valid: true, file: r.archivo, generator: r.salida } : { valid: false, errors: r.errores };
+        }
+        return await cotizador.publicar(a.contenido, {
+          slug: text(a.slug) || undefined,
+          replace: a.replace === true,
+          note: text(a.note) || undefined,
+          clientId: a.clientId ? num(a.clientId, 'clientId') : undefined,
+          by: 'Claude (conector MCP)',
+        });
+      } catch (err) {
+        if (err instanceof cotizador.CotizadorError || (err as any)?.name === 'UploadError' || (err as any)?.status) throw new ToolError((err as Error).message);
+        throw err;
+      }
+    },
+  },
+  {
+    name: 'get_proposal_content',
+    title: 'Contenido de una propuesta',
+    description: 'El contenido.json de una propuesta publicada con el cotizador en línea (última versión o la indicada), para editarla y volver a publicarla.',
+    inputSchema: schema({ slug: { type: 'string' }, version: { type: 'integer' } }, ['slug']),
+    run: async (a) => {
+      const p = pdb.getProposalBySlug(text(a.slug));
+      if (!p) throw new ToolError('No hay una propuesta con ese slug (ver list_proposals).');
+      const c = cotizador.contenidoDe(p.id, a.version ? num(a.version, 'version') : undefined);
+      if (!c) throw new ToolError('Esa propuesta no se publicó con el cotizador en línea, así que no tiene contenido.json guardado.');
+      return { slug: p.slug, publishedVersion: p.version, ...c };
+    },
+  },
+  {
+    name: 'list_proposals',
+    title: 'Listar propuestas',
+    description: 'Propuestas publicadas en propuestas.deersystems.net: slug, título, versión, visitas y si tienen contenido.json del cotizador en línea.',
+    inputSchema: schema({ query: { type: 'string', description: 'Filtra por slug o título.' } }),
+    run: async (a) => {
+      const q = text(a.query).toLowerCase();
+      return pdb
+        .listProposals()
+        .filter((p) => !q || `${p.slug} ${p.title}`.toLowerCase().includes(q))
+        .slice(0, 100)
+        .map((p) => ({ slug: p.slug, title: p.title, version: p.version, active: !!p.active, views: p.views, updatedAt: p.updated_at, editable: !!cotizador.contenidoDe(p.id) }));
+    },
+  },
 ];
 
 const INSTRUCTIONS = `Portal de clientes de DeerSystems (agencia de software): clientes, proyectos con fases y tareas, reuniones, avances y pagos.
 - Estados de tarea: pendiente, en_progreso, en_revision, bloqueada, completada. «side» dice de quién es la tarea: deersystems (el equipo) o cliente.
 - Una «entrega al cliente» (clientDelivery) la revisa el cliente: la aprueba o pide ajustes; cada pedido es una ronda (revisionRound).
 - Fechas AAAA-MM-DD, zona horaria de Bogotá. Para ids de proyecto, cliente, tarea o persona usa list_projects, list_clients, search_tasks y list_team.
-- Las acciones quedan en la bitácora a nombre de DeerSystems y disparan los mismos avisos que en la app. Los comentarios son internos salvo que pidan compartirlos con el cliente.`;
+- Las acciones quedan en la bitácora a nombre de DeerSystems y disparan los mismos avisos que en la app. Los comentarios son internos salvo que pidan compartirlos con el cliente.
+- Propuestas comerciales: lee proposal_guide, escribe el contenido.json, valida con generate_proposal (publish=false) hasta que pase y publica con publish=true. Para editar una publicada: get_proposal_content y generate_proposal con su slug y replace=true.`;
 
 function toolList() {
   return TOOLS.map((t) => ({

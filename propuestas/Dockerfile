@@ -9,12 +9,15 @@ RUN npm run build:web
 # 2) Imagen final: solo Node y dependencias de producción. El servidor ejecuta el TypeScript directamente.
 FROM node:24-alpine
 WORKDIR /app
+# Python para el cotizador en línea (generar_propuesta.py solo usa la biblioteca estándar).
+RUN apk add --no-cache python3
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY src ./src
+COPY cotizador ./cotizador
 COPY public ./public
 COPY --from=web /app/public/partners ./public/partners
 

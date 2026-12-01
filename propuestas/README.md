@@ -14,6 +14,7 @@ Un servidor Node atiende dos subdominios desde un solo contenedor y los distingu
 | Área | Resumen | Detalle |
 |---|---|---|
 | Propuestas | `.html` o `.zip` → `propuestas.deersystems.net/{slug}`. Reemplazar guarda versión; se puede restaurar. Visitas sin bots ni vistas previas | [propuestas](./docs/propuestas.md) |
+| Cotizador en línea | Desde Claude, con el conector: guía, validar, publicar y editar propuestas del Cotizador 2026 sin Drive ni el computador de David | [propuestas](./docs/propuestas.md#cotizador-en-línea-desde-claude) |
 | Aprobación | Opción A/B y ajustes → la IA propone cliente, alcance sin valores, fases, tareas, reuniones y pagos → **ajustar con IA** → vista previa del correo → crear y enviar la bienvenida | [aprobacion](./docs/aprobacion.md) |
 | Proyectos | Cinco pestañas: **Avances** (generados con IA, envío diario automático, editor con enlaces a tareas y reuniones), Plan de trabajo (Lista, Tablero, Calendario, reuniones y **Cronograma (Gantt)**), Documentación, Alcance y propuesta, Pagos; **franja naranja** en las reuniones con el cliente | [proyectos-y-tareas](./docs/proyectos-y-tareas.md) |
 | Reuniones | Agendar con Meet desde la plataforma → transcripción → resumen, acuerdos y tareas con IA → apruebas y se envía con la marca | [reuniones](./docs/reuniones.md) |

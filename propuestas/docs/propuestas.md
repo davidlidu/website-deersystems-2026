@@ -25,6 +25,23 @@ En **Propuestas → Plantillas** están las propuestas prediseñadas, guardadas 
 - **Pagos del plan (propuesta de plantilla):** salen de lo que el cliente aprobó, no de la propuesta original: un pago con todo lo de pago único (setup más los adicionales de pago único que marcó), o anticipo y contra entrega si la propuesta es 50/50, y el primer cobro de cada concepto recurrente (el primer mes, el año del servidor, o los 12 meses si eligió pago anual). Un aviso recuerda que los meses siguientes se cobran aparte. En el plan, **Volver a armar el plan** lo genera de nuevo con IA (p. ej. para una aprobación hecha antes de esta corrección).
 - **Diseño:** se publica con la plantilla del **Cotizador 2026** (`src/partners/plantilla-propuesta.html`, la misma de `generar_propuesta.py`): portada con ficha, contexto, alcance, inversión y forma de pago, adicionales, medios de pago con QR, trayectoria y cierre. Lleva `meta.aprobacion` para que el plan de pagos llegue exacto al aprobar. El original está en la unidad compartida **Documentos Empresa/Cotizador-2026-DeerSystems** (cuenta ceo@deersystems.net). Cuando lo cambies, súbelo en **Propuestas → Plantillas → Diseño de las propuestas → Subir plantilla nueva**: queda en `/data/cotizador/` y tiene prioridad sobre la del código (con «Usar la del sistema» vuelves a la original). Se valida que traiga el bloque de datos `id="propuesta"` y el bloque SEO. Las propuestas ya publicadas no cambian.
 
+## Cotizador en línea (desde Claude)
+
+El Cotizador 2026 (`generar_propuesta.py`) corre en el servidor, así que una propuesta a la medida se genera y publica desde cualquier chat con el conector **DeerSystems Partners**, sin el computador de David ni Drive.
+
+| Herramienta | Qué hace |
+|---|---|
+| `proposal_guide` | Reglas y esquema de `contenido.json` (`cotizador/GUIA.md`), ejemplos y un NRO libre |
+| `generate_proposal` | Corre el generador. `publish: false` solo valida y devuelve los errores; `publish: true` publica y devuelve el enlace. Con `slug` y `replace: true` publica una versión nueva en el mismo enlace. `clientId` la liga a un cliente |
+| `get_proposal_content` | El `contenido.json` de una propuesta publicada así, para editarla y volver a publicarla |
+| `list_proposals` | Propuestas publicadas con versión, visitas y si son editables |
+
+- Usa el diseño activo (el que se sube en **Plantillas → Diseño de las propuestas** o el del código).
+- El `contenido.json` de cada versión queda en `/data/cotizador/contenidos/{id}/v{n}.json`, fuera de la carpeta pública, porque lleva la tarifa interna y las horas.
+- No deja repetir un NRO que ya use otra propuesta publicada.
+- El generador, la guía y los ejemplos están en `cotizador/`. La imagen de Docker trae Python 3 para correrlo. Los cambios al generador se hacen ahí, con PR; Partners los toma en el siguiente despliegue.
+- Novedad del generador: `meta.pagos.sobreTotal: true` muestra el plan de pagos sobre el total de las opciones (un valor por pago) en lugar de una columna por opción.
+
 ## Versiones
 
 - **Cada reemplazo guarda una versión nueva y conserva las anteriores**, en `files/{id}/v{n}/`, con fecha, autor, tamaño y nota.
