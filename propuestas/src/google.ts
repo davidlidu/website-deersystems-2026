@@ -156,6 +156,8 @@ const header = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s
 
 export interface Mail {
   to: string;
+  /** Con copia (separados por coma): p. ej. los demás del hilo al responder una solicitud. */
+  cc?: string;
   subject: string;
   html: string;
   text: string;
@@ -186,6 +188,7 @@ export async function sendMail(mail: Mail): Promise<void> {
   const head = [
     `From: ${header('DeerSystems')} <${from}>`,
     `To: ${mail.to}`,
+    ...(mail.cc ? [`Cc: ${mail.cc}`] : []),
     `Subject: ${header(mail.subject)}`,
     ...(mail.replyTo ? [`Reply-To: ${mail.replyTo}`] : []),
     ...(mail.thread?.messageId ? [`In-Reply-To: ${mail.thread.messageId}`, `References: ${mail.thread.messageId}`] : []),
@@ -266,6 +269,19 @@ export interface InboxMessage {
   labels: string[];
   /** Adjuntos del correo (sin descargar: se bajan con inboxAttachment). */
   attachments: InboxAttachment[];
+  /** Los demás del hilo (Para y CC del correo, sin el remitente ni tu cuenta): para responder a todos. */
+  participants: { email: string; name: string }[];
+}
+
+/** «Ana <ana@x.com>, "Pérez, Luis" <luis@y.co>, z@w.com» → lista de correos con nombre. */
+export function parseAddresses(header: string): { email: string; name: string }[] {
+  const out: { email: string; name: string }[] = [];
+  for (const m of header.matchAll(/(?:"([^"]*)"|([^,<"]*?))\s*<([^>]+)>|([^\s,<>"]+@[^\s,<>"]+)/g)) {
+    const email = (m[3] ?? m[4] ?? '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) continue;
+    out.push({ email, name: (m[1] ?? m[2] ?? '').trim() });
+  }
+  return out;
 }
 
 export interface InboxAttachment {
@@ -344,6 +360,11 @@ export async function inboxMessage(id: string): Promise<InboxMessage> {
     text: (plain || htmlToText(html)).trim().slice(0, 40_000),
     labels: m.labelIds ?? [],
     attachments,
+    participants: (() => {
+      const me = (getSetting<Connection>('google')?.email ?? '').toLowerCase();
+      const seen = new Set([email, me]);
+      return parseAddresses(`${headers.get('to') ?? ''}, ${headers.get('cc') ?? ''}`).filter((p) => !seen.has(p.email) && (seen.add(p.email), true));
+    })(),
   };
 }
 
@@ -812,6 +833,25 @@ export async function fileText(fileId: string, mime: string): Promise<string> {
   if (r.status === 404) throw new GoogleError('El archivo ya no está en Drive.');
   if (!r.ok) throw new GoogleError(`Drive ${r.status}: no se pudo leer el archivo.`);
   return (await r.text()).replace(/^\uFEFF/, '');
+}
+
+/**
+ * Un archivo de Drive elegido con el selector, listo para la IA: los Documentos y Presentaciones de Google se exportan a
+ * texto y las Hojas a CSV; los demás (PDF, imágenes, Word, Excel, HTML…) se bajan tal cual.
+ */
+export async function driveFileForAi(fileId: string, mime: string): Promise<{ data: Buffer; mimeType: string; ext: string }> {
+  if (mime === 'application/vnd.google-apps.document' || mime === 'application/vnd.google-apps.presentation') {
+    return { data: Buffer.from(await fileText(fileId, mime)), mimeType: 'text/plain', ext: 'txt' };
+  }
+  const url =
+    mime === 'application/vnd.google-apps.spreadsheet'
+      ? `${DRIVE}/files/${encodeURIComponent(fileId)}/export?mimeType=text%2Fcsv`
+      : `${DRIVE}/files/${encodeURIComponent(fileId)}?alt=media`;
+  const r = await driveFetch(url);
+  if (r.status === 404) throw new GoogleError('El archivo ya no está en Drive.');
+  if (!r.ok) throw new GoogleError(`Drive ${r.status}: no se pudo leer el archivo.`);
+  const data = Buffer.from(await r.arrayBuffer());
+  return mime === 'application/vnd.google-apps.spreadsheet' ? { data, mimeType: 'text/csv', ext: 'csv' } : { data, mimeType: mime, ext: '' };
 }
 
 export async function exportPdf(fileId: string): Promise<Response> {

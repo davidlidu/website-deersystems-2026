@@ -39,6 +39,8 @@ interface Draft {
   /** Solicitud de cotización que se responde (en el mismo hilo de Gmail). */
   requestId: number | null;
   to: string[];
+  /** Con copia (p. ej. los demás del hilo al responder una solicitud). */
+  cc: string[];
   subject: string;
   name: string;
   message: string;
@@ -66,7 +68,10 @@ async function readDraft(req: IncomingMessage, strict: boolean): Promise<Draft> 
     return { id: p.id, title: str(r.title, 160) || p.title || p.slug, note: str(r.note, 600), url: proposals.publicUrl(p.slug) };
   });
   const subject = str(body.subject, 200) || (items.length > 1 ? `${items.length} propuestas de DeerSystems para ti` : `Tu propuesta: ${items[0].title}`);
-  return { requestId: Number(body.requestId) || null, to, subject, name: str(body.name, 120), message: String(body.message ?? '').slice(0, 4000), items };
+  const cc = [...new Set(String(Array.isArray(body.cc) ? body.cc.join(',') : (body.cc ?? '')).split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))].filter((e) => !to.includes(e));
+  if (cc.find((e) => !EMAIL_RE.test(e))) throw new HttpError(400, `Revisa los correos con copia: ${cc.find((e) => !EMAIL_RE.test(e))}.`);
+  if (to.length + cc.length > 20) throw new HttpError(400, 'Máximo 20 destinatarios entre Para y CC.');
+  return { requestId: Number(body.requestId) || null, to, cc, subject, name: str(body.name, 120), message: String(body.message ?? '').slice(0, 4000), items };
 }
 
 export async function handleProposalMail(route: string, req: IncomingMessage, res: ServerResponse, v: Viewer): Promise<boolean> {
@@ -85,6 +90,7 @@ export async function handleProposalMail(route: string, req: IncomingMessage, re
       if (!google.connectionStatus().connected) throw new HttpError(409, 'Conecta Google en Configuración para enviar correos.');
       const d = await readDraft(req, true);
       const m = proposalsOffer({ to: d.to.join(', '), subject: d.subject, name: d.name, message: d.message, items: d.items });
+      if (d.cc.length) m.cc = d.cc.join(', ');
       // Respuesta a una solicitud de cotización: sale en el mismo hilo de Gmail (con «Re:» y las cabeceras de respuesta).
       const request = d.requestId ? getRequest(d.requestId) : undefined;
       if (request) {
@@ -98,7 +104,7 @@ export async function handleProposalMail(route: string, req: IncomingMessage, re
       }
       const at = new Date().toISOString();
       const log = sqlite.prepare('INSERT INTO proposal_sends (proposal_id, to_emails, subject, sent_at, sent_by) VALUES (?, ?, ?, ?, ?)');
-      for (const it of d.items) log.run(it.id, d.to.join(', '), d.subject, at, v.email);
+      for (const it of d.items) log.run(it.id, [...d.to, ...d.cc].join(', '), d.subject, at, v.email);
       // Enviada a un cliente que ya existe: queda vinculada, así al aprobarla no se le piden sus datos.
       const known = new Set(d.to.map((e) => pdb.getClientByEmail(e)?.id ?? pdb.getAccountByEmail(e)?.client_id).filter((x): x is number => !!x));
       if (known.size === 1) {
@@ -106,7 +112,7 @@ export async function handleProposalMail(route: string, req: IncomingMessage, re
         for (const it of d.items) if (!proposalClient(it.id)) setProposalClient(it.id, clientId);
       }
       if (request) markReplied(request.id, d.items.map((it) => it.id));
-      json(res, 200, { ok: true, to: d.to, count: d.items.length, replied: !!request });
+      json(res, 200, { ok: true, to: [...d.to, ...d.cc], count: d.items.length, replied: !!request });
       return true;
     }
   }

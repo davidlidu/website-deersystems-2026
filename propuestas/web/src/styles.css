@@ -9753,3 +9753,19 @@ ul.scope-history__reason {
     order: 3;
   }
 }
+
+.mail-cc {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.field__label .linklike {
+  margin-left: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+}

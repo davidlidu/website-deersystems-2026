@@ -453,7 +453,7 @@ export function ProposalsPage() {
             setForRequest(null);
             navigate('/propuestas?tab=solicitudes');
           }}
-          onPublished={(p, send) => {
+          onPublished={async (p, send) => {
             setData([p, ...list.filter((x) => x.id !== p.id)]);
             const r = forRequest?.request;
             if (r) {
@@ -461,7 +461,9 @@ export function ProposalsPage() {
               setForRequest(null);
               navigate('/propuestas?tab=solicitudes');
               if (send) {
-                setReplyTo({ requestId: r.id, to: r.fromEmail, name: r.contact || r.fromName, subject: r.subject });
+                // Con los demás del hilo (Para y CC), leídos de la solicitud completa.
+                const full = await api<QuoteRequest>('GET', `quote-requests/${r.id}`).catch(() => r);
+                setReplyTo({ requestId: r.id, to: r.fromEmail, name: r.contact || r.fromName, subject: r.subject, participants: full.participants ?? [] });
                 setSending([p]);
               }
               return;

@@ -50,6 +50,14 @@ sqlite.exec(`
 if (!(sqlite.prepare('PRAGMA table_info(quote_requests)').all() as { name: string }[]).some((c) => c.name === 'attachments')) {
   sqlite.exec("ALTER TABLE quote_requests ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'");
 }
+// Archivos de Drive que adjuntas a la solicitud (p. ej. un diseño o un brief que el cliente compartió por enlace).
+if (!(sqlite.prepare('PRAGMA table_info(quote_requests)').all() as { name: string }[]).some((c) => c.name === 'drive_files')) {
+  sqlite.exec("ALTER TABLE quote_requests ADD COLUMN drive_files TEXT NOT NULL DEFAULT '[]'");
+}
+// Los demás del hilo (Para y CC del correo): al responder van con copia (null = aún no se ha leído).
+if (!(sqlite.prepare('PRAGMA table_info(quote_requests)').all() as { name: string }[]).some((c) => c.name === 'participants')) {
+  sqlite.exec('ALTER TABLE quote_requests ADD COLUMN participants TEXT');
+}
 
 export type RequestStatus = 'nueva' | 'en_proceso' | 'respondida' | 'descartada';
 
@@ -75,7 +83,16 @@ interface Row {
   replied_at: string | null;
   ai: string | null;
   attachments: string;
+  participants: string | null;
+  drive_files: string;
   created_at: string;
+}
+
+interface DriveRef {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
 }
 
 interface Settings {
@@ -165,8 +182,8 @@ export async function scan(): Promise<{ checked: number; found: number }> {
       const isQuote = v.isQuote === true;
       sqlite
         .prepare(
-          `INSERT OR IGNORE INTO quote_requests (gmail_id, thread_id, message_id, from_email, from_name, subject, received_at, snippet, body, is_quote, company, contact, service, summary, requirements, ai, attachments, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO quote_requests (gmail_id, thread_id, message_id, from_email, from_name, subject, received_at, snippet, body, is_quote, company, contact, service, summary, requirements, ai, attachments, participants, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           m.id,
@@ -186,6 +203,7 @@ export async function scan(): Promise<{ checked: number; found: number }> {
           JSON.stringify((Array.isArray(v.requirements) ? v.requirements : []).map((x) => str(x, 300)).filter(Boolean).slice(0, 12)),
           ai ? JSON.stringify(ai) : null,
           JSON.stringify(m.attachments.map(({ name, mimeType, size }) => ({ name, mimeType, size }))),
+          JSON.stringify(m.participants),
           now(),
         );
       if (isQuote) {
@@ -237,7 +255,8 @@ export function linkProposal(id: number, proposalId: number): void {
 const prepared = new Map<string, { at: number; brief: string; files: AiFile[]; read: string[]; skipped: { name: string; reason: string }[] }>();
 
 async function prepare(r: Row, notes: string) {
-  const key = `${r.id}|${notes}`;
+  const drive = parse<DriveRef[]>(r.drive_files, []);
+  const key = `${r.id}|${notes}|${drive.map((f) => f.id).join(',')}`;
   const hit = prepared.get(key);
   if (hit && Date.now() - hit.at < 15 * 60_000) return hit;
   for (const [k, v] of prepared) if (Date.now() - v.at > 15 * 60_000) prepared.delete(k);
@@ -249,7 +268,26 @@ async function prepare(r: Row, notes: string) {
     list = m.attachments;
     sqlite.prepare('UPDATE quote_requests SET attachments = ? WHERE id = ?').run(JSON.stringify(list.map(({ name, mimeType, size }) => ({ name, mimeType, size }))), r.id);
   }
-  const att = await attachmentsForAi(list, (i) => google.inboxAttachment(r.gmail_id, list[i].attachmentId));
+  // Los archivos de Drive que adjuntaste van con los del correo (los de Google se pasan a texto o CSV).
+  const NATIVE: Record<string, [string, string]> = {
+    'application/vnd.google-apps.document': ['text/plain', 'txt'],
+    'application/vnd.google-apps.presentation': ['text/plain', 'txt'],
+    'application/vnd.google-apps.spreadsheet': ['text/csv', 'csv'],
+  };
+  const all = [
+    ...list.map((a) => ({ name: a.name, mimeType: a.mimeType, size: a.size, get: () => google.inboxAttachment(r.gmail_id, a.attachmentId) })),
+    ...drive.map((f) => {
+      const native = NATIVE[f.mimeType];
+      return {
+        name: native && !f.name.endsWith(`.${native[1]}`) ? `${f.name}.${native[1]}` : f.name,
+        mimeType: native?.[0] ?? f.mimeType,
+        // Los de Google no informan tamaño: se cuentan como pequeños (se exportan a texto).
+        size: native ? 1 : f.size,
+        get: async () => (await google.driveFileForAi(f.id, f.mimeType)).data,
+      };
+    }),
+  ];
+  const att = await attachmentsForAi(all, (i) => all[i].get());
   const brief = [
     `De: ${r.from_name ? `${r.from_name} <${r.from_email}>` : r.from_email}`,
     `Asunto: ${r.subject}`,
@@ -308,6 +346,8 @@ function view(r: Row, full = false) {
     gmailUrl: `https://mail.google.com/mail/u/0/#all/${r.thread_id}`,
     knownClient: db.getClientByEmail(r.from_email)?.name ?? db.getAccountByEmail(r.from_email)?.name ?? null,
     attachments: parse<AttachmentInfo[]>(r.attachments, []),
+    participants: parse<{ email: string; name: string }[]>(r.participants, []),
+    driveFiles: parse<DriveRef[]>(r.drive_files, []).map(({ id, name, mimeType, size }) => ({ id, name, mimeType, size })),
     ...(full ? { body: r.body } : {}),
   };
 }
@@ -326,8 +366,18 @@ export async function handleInbox(route: string, id: number, req: IncomingMessag
       return true;
     }
     case 'GET quote-requests/:id': {
-      const r = getRequest(id);
+      let r = getRequest(id);
       if (!r) throw new HttpError(404, 'La solicitud no existe.');
+      // Solicitudes de antes: los participantes del hilo se leen de Gmail la primera vez.
+      if (r.participants === null && canRead()) {
+        try {
+          const m = await google.inboxMessage(r.gmail_id);
+          sqlite.prepare('UPDATE quote_requests SET participants = ? WHERE id = ?').run(JSON.stringify(m.participants), r.id);
+          r = getRequest(id)!;
+        } catch {
+          // Sin Gmail: se responde solo al remitente.
+        }
+      }
       json(res, 200, view(r, true));
       return true;
     }
@@ -343,6 +393,26 @@ export async function handleInbox(route: string, id: number, req: IncomingMessag
       }
       const status = ['nueva', 'en_proceso', 'respondida', 'descartada'].includes(String(body.status)) ? (body.status as RequestStatus) : r.status;
       sqlite.prepare('UPDATE quote_requests SET status = ? WHERE id = ?').run(status, r.id);
+      json(res, 200, view(getRequest(r.id)!));
+      return true;
+    }
+    // Adjuntar archivos de Drive (elegidos con el selector: con drive.file solo se lee lo que elijas) o quitarlos.
+    case 'POST quote-requests/:id/drive': {
+      const r = getRequest(id);
+      if (!r) throw new HttpError(404, 'La solicitud no existe.');
+      const body = await readJson(req);
+      let files = parse<DriveRef[]>(r.drive_files, []);
+      if (typeof body.remove === 'string') files = files.filter((f) => f.id !== body.remove);
+      for (const fid of (Array.isArray(body.add) ? body.add : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 8)) {
+        if (files.some((f) => f.id === fid)) continue;
+        try {
+          const m = await google.fileMeta(fid);
+          files.push({ id: m.id, name: m.name, mimeType: m.mimeType ?? 'application/octet-stream', size: Number(m.size) || 0 });
+        } catch (err) {
+          throw err instanceof google.GoogleError ? new HttpError(502, err.message) : err;
+        }
+      }
+      sqlite.prepare('UPDATE quote_requests SET drive_files = ? WHERE id = ?').run(JSON.stringify(files.slice(0, 8)), r.id);
       json(res, 200, view(getRequest(r.id)!));
       return true;
     }
