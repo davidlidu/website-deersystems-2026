@@ -161,7 +161,8 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
   const [focusReport, setFocusReport] = useState<number | null>(null);
   const [view, setView] = useState<View>(storedView);
   const [sideFilter, setSideFilter] = useState<'todas' | 'deersystems' | 'cliente'>('todas');
-  const [assignee, setAssignee] = useState<number | 'todos'>('todos');
+  // Responsable: 'todos', 'ds' (DeerSystems / el orquestador), 't:<id>' (persona del equipo) o 'c:<nombre>' (persona del cliente).
+  const [assignee, setAssignee] = useState<string>('todos');
   const [hideDone, setHideDone] = useState(false);
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<{ taskId: number | null; defaults?: TaskDefaults } | null>(null);
@@ -204,15 +205,47 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
 
   const tasks = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (data?.tasks ?? []).filter(
-      (t) =>
-        // Una tarea de todos sale en cualquier filtro de lado o de persona.
-        (sideFilter === 'todas' || t.side === sideFilter || t.everyone) &&
-        (assignee === 'todos' || t.assigneeId === assignee || t.everyone) &&
-        (!hideDone || t.status !== 'completada') &&
-        (!q || `${t.title} ${t.description}`.toLowerCase().includes(q)),
-    );
+    const norm = (s: string) => s.trim().toLowerCase();
+    const mine = (t: Task) =>
+      assignee === 'todos' ||
+      !!t.everyone ||
+      (assignee === 'ds' && t.side === 'deersystems' && !t.assigneeId) ||
+      (assignee.startsWith('t:') && t.side === 'deersystems' && t.assigneeId === Number(assignee.slice(2))) ||
+      (assignee.startsWith('c:') && t.side === 'cliente' && norm(t.clientAssignee ?? '') === norm(assignee.slice(2)));
+    // Por fecha: lo que se entrega primero arriba (y, a igual entrega, lo que empieza antes); sin fechas, al final.
+    const when = (t: Task) => `${t.dueDate ?? t.startDate ?? '9999-99-99'}|${t.startDate ?? t.dueDate ?? '9999-99-99'}`;
+    return (data?.tasks ?? [])
+      .filter(
+        (t) =>
+          // Una tarea de todos sale en cualquier filtro de lado o de persona.
+          (sideFilter === 'todas' || t.side === sideFilter || t.everyone) &&
+          mine(t) &&
+          (!hideDone || t.status !== 'completada') &&
+          (!q || `${t.title} ${t.description}`.toLowerCase().includes(q)),
+      )
+      .sort((a, b) => when(a).localeCompare(when(b)));
   }, [data, sideFilter, assignee, hideDone, search]);
+
+  // Responsables para el filtro: los del proyecto (tu equipo y el del cliente) y cualquiera que tenga una tarea asignada.
+  const owners = useMemo(() => {
+    const list = data?.tasks ?? [];
+    const out: { value: string; label: string }[] = [];
+    const seen = new Set<string>();
+    const add = (value: string, label: string) => {
+      if (seen.has(value.toLowerCase())) return;
+      seen.add(value.toLowerCase());
+      out.push({ value, label });
+    };
+    const lead = data?.people?.find((p) => p.side === 'deersystems' && p.lead)?.name?.replace(/\s*\(t[uú]\)\s*$/i, '').trim();
+    if (list.some((t) => t.side === 'deersystems' && !t.assigneeId)) add('ds', lead && !/^deersystems$/i.test(lead) ? `DeerSystems · ${lead}` : 'DeerSystems (tú)');
+    for (const p of data?.people ?? []) {
+      if (p.side === 'deersystems' && !p.lead && p.accountId) add(`t:${p.accountId}`, p.name);
+    }
+    for (const t of list) if (t.side === 'deersystems' && t.assigneeId) add(`t:${t.assigneeId}`, t.assigneeName ?? (team.data?.find((m) => m.id === t.assigneeId)?.name || 'Equipo'));
+    for (const p of data?.people ?? []) if (p.side === 'cliente') add(`c:${p.name}`, `Cliente · ${p.name}`);
+    for (const t of list) if (t.side === 'cliente' && t.clientAssignee?.trim()) add(`c:${t.clientAssignee.trim()}`, `Cliente · ${t.clientAssignee.trim()}`);
+    return out;
+  }, [data, team.data]);
 
   const patchTask = useCallback(
     (task: Task, progress?: Progress) => {
@@ -452,17 +485,13 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
                     {{ todas: 'Todas', deersystems: 'DeerSystems', cliente: me.role === 'client' ? 'Mías' : 'Cliente' }[f]}
                   </button>
                 ))}
-                {staff && (team.data?.length ?? 0) > 0 && (
+                {staff && owners.length > 0 && (
                   <span className="input input--chip">
-                    <select
-                      value={assignee}
-                      aria-label="Responsable"
-                      onChange={(e) => setAssignee(e.target.value === 'todos' ? 'todos' : Number(e.target.value))}
-                    >
+                    <select value={assignee} aria-label="Responsable" onChange={(e) => setAssignee(e.target.value)}>
                       <option value="todos">Todos los responsables</option>
-                      {team.data!.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
+                      {owners.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
                         </option>
                       ))}
                     </select>
