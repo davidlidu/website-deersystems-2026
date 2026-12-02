@@ -12,6 +12,7 @@ import { linkOrphanMeetings, startScheduler } from './partners/meetings.ts';
 import { startUpdatesScheduler } from './partners/updates.ts';
 import { startScheduledMails } from './partners/scheduled.ts';
 import { startInboxScanner } from './partners/inbox.ts';
+import { startFormFilesToDrive } from './partners/forms.ts';
 import { flushAll } from './partners/notify.ts';
 import { approveScript, handleApprovalPage } from './partners/approvals.ts';
 import { handlePartners } from './partners/routes.ts';
@@ -239,6 +240,7 @@ startScheduler();
 startUpdatesScheduler();
 startScheduledMails();
 startInboxScanner();
+startFormFilesToDrive();
 startShareFixer();
 
 // En cada despliegue Dokploy detiene el contenedor: antes de salir se envían los correos de avisos en cola.

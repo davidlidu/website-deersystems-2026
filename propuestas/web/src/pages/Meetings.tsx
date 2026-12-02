@@ -618,6 +618,8 @@ export function MeetingReviewPage({ id }: { id: number }) {
 
       {m.status === 'aprobada' && <ScheduledMails kind="summary" refId={m.id} refresh={result ? 1 : 0} />}
 
+      {!!m.proposedForms?.length && <SuggestedForms forms={m.proposedForms} />}
+
       {m.status === 'aprobada' && (
         <section className="section section--flush">
           <div className="card prose">
@@ -930,5 +932,77 @@ export function MeetingReviewPage({ id }: { id: number }) {
         </section>
       )}
     </>
+  );
+}
+
+/**
+ * Formularios que la IA sugiere enviarle al cliente después de la reunión (información por aclarar o por entregar).
+ * «Crear en Formularios» lo deja listo en Formularios para revisarlo y enviarlo.
+ */
+function SuggestedForms({ forms }: { forms: NonNullable<Meeting['proposedForms']> }) {
+  const [created, setCreated] = useState<Record<number, number>>({});
+  const [open, setOpen] = useState<number | null>(null);
+  const { busy, run } = useAction();
+  const toast = useToast();
+  return (
+    <section className="section">
+      <div className="section__head">
+        <h2>Formularios sugeridos para el cliente</h2>
+        <span className="mono">{forms.length}</span>
+      </div>
+      <p className="hint">La IA detectó información que quedó por aclarar o por entregar. Créalo en Formularios, revísalo y envíaselo al cliente.</p>
+      <div className="list">
+        {forms.map((f, i) => (
+          <article key={i} className="item card sform">
+            <div>
+              <div className="item__title">{f.title}</div>
+              <p className="hint">{f.why}</p>
+              <button type="button" className="linklike" onClick={() => setOpen(open === i ? null : i)}>
+                {open === i ? 'Ocultar preguntas' : `Ver las ${f.fields.length} preguntas`}
+              </button>
+              {open === i && (
+                <ul className="qreq__reqs">
+                  {f.fields.map((q, k) => (
+                    <li key={k}>
+                      {q.label}
+                      {q.required ? ' *' : ''} <small className="hint">({q.type}{q.options.length ? `: ${q.options.join(' / ')}` : ''})</small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="item__actions">
+              {created[i] ? (
+                <Link className="btn btn--outline btn--sm" to="/formularios">
+                  Enviar desde Formularios
+                </Link>
+              ) : (
+                <button
+                  className="btn btn--primary btn--sm"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const r = await api<{ id: number }>('POST', 'forms', {
+                        def: {
+                          title: f.title,
+                          description: f.why,
+                          fields: f.fields.map((q, k) => ({ id: `p${k + 1}`, ...q })),
+                          allowFiles: f.fields.some((q) => q.type === 'archivo'),
+                          comments: true,
+                        },
+                      });
+                      setCreated({ ...created, [i]: r.id });
+                      toast(`«${f.title}» quedó en Formularios: revísalo y envíaselo al cliente.`);
+                    })
+                  }
+                >
+                  Crear en Formularios
+                </button>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
