@@ -7,8 +7,8 @@ import { PayQr } from './PayQr';
 import { ClientDocs } from './ClientDocs';
 import { MyMeetings } from '../MyMeetings';
 
-/** Clientes agrupa dos vistas para el administrador: clientes y proyectos, y reuniones. */
-export function ClientsTabs({ active }: { active: 'clientes' | 'reuniones' | 'formularios' }) {
+/** Clientes agrupa las vistas del administrador: clientes y proyectos, reuniones, formularios y correos. */
+export function ClientsTabs({ active }: { active: 'clientes' | 'reuniones' | 'formularios' | 'correos' }) {
   return (
     <div className="tabs subtabs" role="tablist" data-tour="clients-tabs">
       <Link to="/" role="tab" aria-selected={active === 'clientes'} className={active === 'clientes' ? 'is-active' : ''}>
@@ -19,6 +19,9 @@ export function ClientsTabs({ active }: { active: 'clientes' | 'reuniones' | 'fo
       </Link>
       <Link to="/formularios" role="tab" aria-selected={active === 'formularios'} className={active === 'formularios' ? 'is-active' : ''}>
         Formularios
+      </Link>
+      <Link to="/correos" role="tab" aria-selected={active === 'correos'} className={active === 'correos' ? 'is-active' : ''}>
+        Correos
       </Link>
     </div>
   );

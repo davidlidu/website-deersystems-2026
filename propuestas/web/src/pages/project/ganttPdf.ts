@@ -93,6 +93,17 @@ export async function downloadPlanPdf(
   tasks: Task[],
   opts: { filtered: boolean; ownerName?: string; internalNotes?: InternalNote[] },
 ): Promise<void> {
+  const { pdf, name } = await buildPlanPdf(project, tasks, opts);
+  pdf.save(name);
+}
+
+/** El plan de trabajo en PDF como archivo, p. ej. para adjuntarlo a un correo. */
+export async function planPdfFile(project: ProjectDetail, tasks: Task[], opts: { ownerName?: string } = {}): Promise<{ name: string; blob: Blob }> {
+  const { pdf, name } = await buildPlanPdf(project, tasks, { filtered: false, ...opts });
+  return { name, blob: pdf.output('blob') };
+}
+
+async function buildPlanPdf(project: ProjectDetail, tasks: Task[], opts: { filtered: boolean; ownerName?: string; internalNotes?: InternalNote[] }) {
   // Con notas internas el PDF es solo para el equipo: lo dice en cada hoja y en el nombre del archivo.
   const internal = !!opts.internalNotes;
   const notesOf = new Map<number, InternalNote[]>();
@@ -599,5 +610,5 @@ export async function downloadPlanPdf(
     pdf.text(`Página ${i} de ${count}`, W - M, H - 6, { align: 'right' });
   }
 
-  pdf.save(`Plan de trabajo ${project.name}${internal ? ' (interno, con notas)' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, '-'));
+  return { pdf, name: `Plan de trabajo ${project.name}${internal ? ' (interno, con notas)' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, '-') };
 }

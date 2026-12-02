@@ -10091,3 +10091,27 @@ ul.scope-history__reason {
     display: none;
   }
 }
+
+/* ───────── Correos: escribir con IA ───────── */
+.mail-intro {
+  margin: 4px 0 16px;
+}
+
+.mail-ai {
+  border-color: rgba(126, 217, 87, 0.35);
+}
+
+.mail-ai__projects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.mail-ai__projects .field__label {
+  width: 100%;
+}
+
+.mail-ai__cost {
+  color: var(--mute);
+}
