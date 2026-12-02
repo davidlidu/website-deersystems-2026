@@ -24,6 +24,7 @@ import { NotesPanel } from './project/Notes';
 import { TaskDrawer, type TaskDefaults } from './project/TaskDrawer';
 import { PaymentsPanel } from './project/Payments';
 import { PlanAdjustButton } from './project/PlanAdjust';
+import { ProjectClosing } from './project/Closing';
 import type { InternalNote } from './project/ganttPdf';
 import { DeliveriesButton } from './project/Review';
 import { ReportsPanel } from './project/Reports';
@@ -389,6 +390,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
             )}
           </div>
         </div>
+        {me.role === 'owner' && <ProjectClosing projectId={p.id} clientId={p.clientId} percent={p.progress.percent} onChanged={reload} />}
         {me.role === 'client' && toReview.length > 0 && (
           <div className="review-banner" data-tour="review-banner">
             <span>
