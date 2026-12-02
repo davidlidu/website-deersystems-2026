@@ -1,5 +1,6 @@
 import { Component, lazy, StrictMode, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AppFooter } from './AppVersion';
 import { Bell } from './Bell';
 import { PendingMeetingsBar } from './PendingMeetings';
 import { registerServiceWorker } from './Push';
@@ -158,6 +159,7 @@ function Shell({ me, children, path, onTour }: { me: Me; children: React.ReactNo
       </header>
       {me.preview && <PreviewBanner me={me} />}
       <main className="page">{children}</main>
+      <AppFooter />
     </>
   );
 }
