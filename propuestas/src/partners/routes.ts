@@ -8,7 +8,7 @@ import { getProposal, listProposals, updateProposal, type Proposal } from '../db
 import * as proposals from '../proposals.ts';
 import { resolveFile } from '../storage.ts';
 import * as google from '../google.ts';
-import { HttpError, json, readJson, redirect, sendFile } from '../http.ts';
+import { HttpError, json, readBody, readJson, redirect, sendFile } from '../http.ts';
 import * as mail from '../mail.ts';
 import {
   checkNewPassword,
@@ -1319,6 +1319,19 @@ choquen con el cambio. Responde SOLO con JSON: { "text": "las instrucciones adic
         return json(res, 200, await ai.listModels(provider));
       } catch (err) {
         throw new HttpError(502, (err as Error).message);
+      }
+    }
+
+    // Dictado: el navegador graba un audio corto (WAV) y aquí se transcribe con Gemini.
+    case 'POST ai/transcribe': {
+      requireStaff(v);
+      const audio = await readBody(req, 12 * 1024 * 1024);
+      if (audio.length < 2000) throw new HttpError(400, 'El audio está vacío o es muy corto.');
+      const mime = String(req.headers['content-type'] ?? 'audio/wav').split(';')[0].trim() || 'audio/wav';
+      try {
+        return json(res, 200, await ai.transcribe(audio, mime));
+      } catch (err) {
+        throw new HttpError(err instanceof ai.AiError && /clave de Gemini/.test(err.message) ? 503 : 502, (err as Error).message);
       }
     }
 

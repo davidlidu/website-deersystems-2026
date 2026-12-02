@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, formatDateTime, formatSize, upload, useApi, type ProjectSummary } from '../lib';
-import { Empty, ErrorBox, Loading, useAction, useToast } from '../ui';
+import { Empty, ErrorBox, Link, Loading, useAction, useToast } from '../ui';
 import { pickFromDrive } from '../picker';
 
 /**
@@ -28,6 +28,69 @@ interface Doc {
   visibility: 'internal' | 'shared';
   byClient: boolean;
   canEdit: boolean;
+}
+
+/** Un archivo que está dentro de un proyecto del cliente. */
+interface ProjectFile {
+  id: number;
+  projectId: number;
+  projectName: string;
+  name: string;
+  mime: string;
+  size: number;
+  visibility: 'shared' | 'internal';
+  authorName: string;
+  createdAt: string;
+  viewUrl: string | null;
+  downloadUrl: string;
+  page: boolean;
+}
+
+/** Los archivos de los proyectos del cliente, en solo lectura: se suben y se manejan desde cada proyecto. */
+function ProjectFiles({ files, client }: { files: ProjectFile[]; client: boolean }) {
+  if (!files.length) return null;
+  return (
+    <>
+      <div className="section__head cdocs-projhead">
+        <h3 className="subhead">En los proyectos</h3>
+        <span className="mono">{files.length}</span>
+      </div>
+      <p className="hint">Los archivos que están en la pestaña «Documentación» de cada proyecto{client ? '' : ' (compartidos e internos)'}. Se manejan desde el proyecto.</p>
+      <div className="table card cdocs">
+        {files.map((f) => (
+          <div key={f.id} className="table__row cdoc cdoc--project">
+            <span className="cdoc__main">
+              {f.viewUrl ? (
+                <a href={f.viewUrl} target="_blank" rel="noopener">
+                  <strong>{f.name}</strong>
+                </a>
+              ) : (
+                <strong>{f.name}</strong>
+              )}
+              <small>
+                {formatDateTime(f.createdAt)} · {f.authorName}
+                {f.size ? ` · ${formatSize(f.size)}` : ''}
+              </small>
+            </span>
+            <span className="cdoc__proj">
+              <Link to={`/proyectos/${f.projectId}?tab=documentacion`}>{f.projectName}</Link>
+              {!client && f.visibility === 'internal' && <span className="tag tag--internal">Interno</span>}
+            </span>
+            <span className="actions actions--tight">
+              {f.viewUrl && (
+                <a className="btn btn--outline btn--xs" href={f.viewUrl} target="_blank" rel="noopener">
+                  Ver
+                </a>
+              )}
+              <a className="btn btn--outline btn--xs" href={f.downloadUrl}>
+                Descargar
+              </a>
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
 }
 
 type Category = 'contrato' | 'rut' | 'legal' | 'presentacion' | 'propuesta' | 'factura' | 'tecnico' | 'otro';
@@ -59,6 +122,8 @@ export function ClientDocs({
   client?: boolean;
 }) {
   const { data, error, loading, reload, setData } = useApi<Doc[]>(`clients/${clientId}/documents`);
+  // Los archivos que ya están dentro de los proyectos del cliente (pestaña Documentación de cada proyecto).
+  const projectFiles = useApi<ProjectFile[]>(`clients/${clientId}/project-files`);
   const [cat, setCat] = useState<Category | 'todas'>('todas');
   const [proj, setProj] = useState<string>('todos');
   const [newCat, setNewCat] = useState<Category>('contrato');
@@ -300,6 +365,8 @@ export function ClientDocs({
               : 'Aún no hay documentos de este cliente. Súbelos o enlázalos desde tu Drive.'}
         </Empty>
       )}
+
+      <ProjectFiles files={(projectFiles.data ?? []).filter((f) => proj === 'todos' || String(f.projectId) === proj)} client={client} />
 
       {sending && (
         <SendDocs

@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import { accountSummary, api, docDate, formatDateTime, formatMoney, navigate, useApi, useLocation, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
+import { daysLate, today } from '../lib';
 import { Empty, ErrorBox, Link, Loading, PageHead, SecretBox, useAction, useToast } from '../ui';
 import { InvoiceStatus } from './billing/InvoiceStatus';
 import { useUngroup } from './billing/GroupBar';
@@ -219,6 +220,13 @@ function ClientStatement({ clientId }: { clientId: number }) {
               {acc.usdWithoutTrm > 0 && <span className="hint">+ {formatMoney(acc.usdWithoutTrm, 'USD')} sin TRM (fíjala en Pagos del proyecto).</span>}
             </>
           )}
+          {!!s.plan?.overdue?.count && (
+            <span className="hint hint--late">
+              Vencido: {s.plan.overdue.cop ? formatMoney(s.plan.overdue.cop) : ''}
+              {s.plan.overdue.cop && s.plan.overdue.usdWithoutTrm ? ' + ' : ''}
+              {s.plan.overdue.usdWithoutTrm ? formatMoney(s.plan.overdue.usdWithoutTrm, 'USD') : ''} ({s.plan.overdue.count} {s.plan.overdue.count === 1 ? 'pago' : 'pagos'})
+            </span>
+          )}
         </div>
       </div>
       {acc.byPlan && s.plan!.upcoming.length > 0 && (
@@ -235,7 +243,13 @@ function ClientStatement({ clientId }: { clientId: number }) {
                 {u.amountCop ? <small> ≈ {formatMoney(u.amountCop)}</small> : null}
               </span>
               <span>
-                <span className="tag tag--warn">Pendiente</span>
+                {u.dueDate && u.dueDate < today() ? (
+                  <span className="tag tag--late" title={`Venció hace ${daysLate(u.dueDate)} ${daysLate(u.dueDate) === 1 ? 'día' : 'días'}`}>
+                    Vencido · {daysLate(u.dueDate)} d
+                  </span>
+                ) : (
+                  <span className="tag tag--warn">Pendiente</span>
+                )}
               </span>
             </div>
           ))}

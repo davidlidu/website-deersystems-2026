@@ -925,7 +925,25 @@ export function projectPlan(clientId: number, v: Viewer) {
     }
   }
   upcoming.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
-  return { total: round2(total), paid: round2(paid), pending: round2(total - paid), usdWithoutTrm: round2(usdWithoutTrm), usdPaidWithoutTrm: round2(usdPaidWithoutTrm), upcoming: upcoming.slice(0, 8) };
+  // Vencidos: pagos sin pagar con fecha anterior a hoy (Bogotá). Van primero en la lista (ordenada por fecha) y se
+  // suman aparte, en pesos y, los que no tienen TRM, en dólares.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  const late = upcoming.filter((u) => u.dueDate && u.dueDate < today);
+  const overdue = {
+    count: late.length,
+    cop: round2(late.reduce((s, u) => s + (u.currency === 'USD' ? (u.amountCop ?? 0) : u.amount), 0)),
+    usdWithoutTrm: round2(late.filter((u) => u.currency === 'USD' && !u.amountCop).reduce((s, u) => s + u.amount, 0)),
+  };
+  return {
+    total: round2(total),
+    paid: round2(paid),
+    pending: round2(total - paid),
+    usdWithoutTrm: round2(usdWithoutTrm),
+    usdPaidWithoutTrm: round2(usdPaidWithoutTrm),
+    overdue,
+    // Todos los vencidos y, después, los próximos (hasta completar 8).
+    upcoming: [...late, ...upcoming.filter((u) => !late.includes(u)).slice(0, Math.max(0, 8 - late.length))],
+  };
 }
 
 // ───────── Perfil del emisor (lo que va en la cuenta de cobro) ─────────

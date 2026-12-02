@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { accountSummary, docDate, formatDate, formatDateTime, formatMoney, PROJECT_STATUS, useApi, type Me, type ProjectSummary, type Statement } from '../lib';
+import { daysLate, today } from '../lib';
 import { Empty, ErrorBox, Link, Loading, PageHead, ProgressBar } from '../ui';
 import { InvoiceStatus } from './billing/InvoiceStatus';
 import { PayQr } from './PayQr';
@@ -102,7 +103,13 @@ function MyAccount({ clientId }: { clientId: number }) {
                 {u.amountCop ? <small> ≈ {formatMoney(u.amountCop)}</small> : null}
               </span>
               <span>
-                <span className="tag tag--warn">Pendiente</span>
+                {u.dueDate && u.dueDate < today() ? (
+                  <span className="tag tag--late" title={`Venció hace ${daysLate(u.dueDate)} ${daysLate(u.dueDate) === 1 ? 'día' : 'días'}`}>
+                    Vencido · {daysLate(u.dueDate)} d
+                  </span>
+                ) : (
+                  <span className="tag tag--warn">Pendiente</span>
+                )}
               </span>
             </div>
           ))}

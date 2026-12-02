@@ -446,6 +446,8 @@ export const compact = (n: number) => n.toLocaleString('es-CO', { notation: 'com
 
 /** Hoy en Bogotá, como "YYYY-MM-DD". */
 export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+/** Días desde una fecha AAAA-MM-DD hasta hoy (Bogotá). */
+export const daysLate = (iso: string) => Math.max(0, Math.round((Date.parse(`${today()}T12:00:00`) - Date.parse(`${iso}T12:00:00`)) / 86_400_000));
 
 export const isOverdue = (t: Pick<Task, 'dueDate' | 'status'>) => !!t.dueDate && t.status !== 'completada' && t.dueDate < today();
 
@@ -687,6 +689,8 @@ export interface Statement {
     usdWithoutTrm: number;
     /** Pagos en USD ya pagados sin valor en pesos ni TRM. */
     usdPaidWithoutTrm?: number;
+    /** Pagos vencidos (sin pagar, con fecha anterior a hoy). */
+    overdue?: { count: number; cop: number; usdWithoutTrm: number };
     upcoming: { label: string; projectName: string; dueDate: string | null; amount: number; currency: Currency; amountCop: number | null }[];
   };
   howToPay?: { name: string; docType: string; docNumber: string; bankInfo: string; bankInfoUsd?: string; qr: string | null };

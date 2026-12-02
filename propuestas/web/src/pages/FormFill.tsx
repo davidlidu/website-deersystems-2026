@@ -154,9 +154,24 @@ export function FormFillPage({ token }: { token: string }) {
 
   return (
     <main className="formfill">
-      <a className="formfill__brand" href="https://deersystems.net">
-        <span className="grad">Deer</span>Systems
-      </a>
+      <div className="formfill__top">
+        <a className="formfill__brand" href="https://deersystems.net">
+          <span className="grad">Deer</span>Systems
+        </a>
+        {/* Volver: a la página anterior del portal, o al espacio en Partners si se abrió el enlace directo. */}
+        <a
+          className="formfill__back"
+          href="/"
+          onClick={(e) => {
+            if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) {
+              e.preventDefault();
+              history.back();
+            }
+          }}
+        >
+          ← Volver a mi espacio
+        </a>
+      </div>
       <div className="formfill__card card">
         <p className="eyebrow">{d.clientName}{d.projectName ? ` · ${d.projectName}` : ''}</p>
         <h1>{d.def.title}</h1>
