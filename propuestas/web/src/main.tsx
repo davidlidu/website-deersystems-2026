@@ -82,17 +82,16 @@ function Nav({ me, path }: { me: Me; path: string }) {
             ? ([
                 ['/propuestas', 'Propuestas'],
                 ['/facturacion', 'Facturación'],
-                ['/correos', 'Correos'],
               ] as [string, string][])
             : []),
         ];
   return (
     <nav className="nav" aria-label="Principal">
       {items.map(([to, label]) => {
-        // Clientes agrupa también las reuniones y los formularios; Facturación, las cuentas de cobro.
+        // Clientes agrupa también las reuniones, los formularios y los correos; Facturación, las cuentas de cobro.
         const active =
           to === '/'
-            ? path === '/' || path.startsWith('/clientes') || path.startsWith('/proyectos') || path.startsWith('/reuniones') || path.startsWith('/formularios')
+            ? path === '/' || path.startsWith('/clientes') || path.startsWith('/proyectos') || path.startsWith('/reuniones') || path.startsWith('/formularios') || path.startsWith('/correos')
             : to === '/facturacion'
               ? path.startsWith('/facturacion') || path.startsWith('/cuentas-de-cobro')
               : path.startsWith(to);

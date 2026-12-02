@@ -1,5 +1,5 @@
-import { Fragment, useState } from 'react';
-import { accountSummary, api, docDate, formatDateTime, formatMoney, navigate, useApi, useLocation, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
+import { Fragment, lazy, Suspense, useState } from 'react';
+import { accountSummary, api, docDate, formatDateTime, formatMoney, loadChunk, navigate, useApi, useLocation, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
 import { daysLate, today } from '../lib';
 import { Empty, ErrorBox, Link, Loading, PageHead, SecretBox, useAction, useToast } from '../ui';
 import { InvoiceStatus } from './billing/InvoiceStatus';
@@ -12,6 +12,8 @@ import { ClientPeople, type ClientAccount } from './ClientPeople';
 import { AskAi } from './ClientAsk';
 import { AnswersDialog, LinkList, type LinkSummary } from './Forms';
 import { ClientDocs } from './ClientDocs';
+
+const MailPage = lazy(() => loadChunk(() => import('./Mail')).then((m) => ({ default: m.MailPage })));
 
 interface ClientDetail {
   id: number;
@@ -368,7 +370,8 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
   const c = data!;
   const owner = me.role === 'owner';
   // Pestañas (solo el administrador): el resumen del cliente y su documentación.
-  const tab = owner && query.get('tab') === 'documentos' ? 'documentos' : 'resumen';
+  const asked = query.get('tab');
+  const tab = owner && (asked === 'documentos' || asked === 'correos') ? asked : 'resumen';
 
   const resetPassword = () => {
     if (!confirm(`¿Generar una contraseña nueva para ${c.email}?\n\nLa actual deja de funcionar y se le envía la nueva por correo.`)) return;
@@ -465,10 +468,17 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
           <button role="tab" aria-selected={tab === 'documentos'} className={tab === 'documentos' ? 'is-active' : ''} onClick={() => navigate(`/clientes/${c.id}?tab=documentos`)}>
             Documentación
           </button>
+          <button role="tab" aria-selected={tab === 'correos'} className={tab === 'correos' ? 'is-active' : ''} onClick={() => navigate(`/clientes/${c.id}?tab=correos`)}>
+            Correos
+          </button>
         </div>
       )}
       {tab === 'documentos' ? (
         <ClientDocs clientId={c.id} clientName={c.name} clientEmail={c.email} projects={c.projects} />
+      ) : tab === 'correos' ? (
+        <Suspense fallback={<Loading />}>
+          <MailPage client={{ id: c.id, name: c.name }} ownerName={me.name} />
+        </Suspense>
       ) : (
         <>
       {owner && <AskAi clientId={c.id} />}
