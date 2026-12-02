@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -690,6 +691,13 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       console.warn(`[vitals] ${name}=${shown} ${path} rol=${v.kind}${conn ? ` red=${conn}` : ''}${m.mobile === true ? ' móvil' : ''}`);
       res.writeHead(204).end();
       return;
+    }
+
+    // ── Versión desplegada (la app la compara con la suya para avisar que hay que actualizar)
+    case 'GET version': {
+      const info = await readFile(join(APP_DIR, 'version.json'), 'utf8').then((t) => JSON.parse(t) as { version?: string; builtAt?: string }).catch(() => ({}) as { version?: string; builtAt?: string });
+      res.setHeader('Cache-Control', 'no-store');
+      return json(res, 200, { version: info.version ?? null, builtAt: info.builtAt ?? null });
     }
 
     // ── Sesión (al abrir la app se renueva: quien la usa seguido no vuelve a iniciar sesión)
