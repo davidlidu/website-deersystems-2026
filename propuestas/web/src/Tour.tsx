@@ -28,21 +28,26 @@ function projectSteps(me: Me): Step[] {
         : 'El porcentaje sale de las tareas completadas. Debajo: inicio, entrega estimada y el estado, que cambias aquí.',
     },
   ];
+  const assigned = client && !!me.ownTasks;
   if (client) {
     steps.push(
       {
         page: 'project',
         target: 'review-banner',
         optional: true,
-        title: 'Entregas para revisar',
-        body: 'Cuando terminamos una entrega te avisamos aquí. Ábrela y apruébala o pide ajustes.',
+        title: assigned ? 'Entregas que revisas' : 'Entregas para revisar',
+        body: assigned
+          ? 'Cuando DeerSystems termina una entrega que te toca revisar, aparece aquí y te llega un aviso. Ábrela: la apruebas o pides ajustes, explicando qué cambiar.'
+          : 'Cuando terminamos una entrega te avisamos aquí. Ábrela y apruébala o pide ajustes.',
       },
       {
         page: 'project',
         target: 'project-callout',
         optional: true,
-        title: 'Lo que depende de ti',
-        body: 'Tus tareas pendientes. Al terminar una, márcala «En revisión» y nosotros la cerramos.',
+        title: assigned ? 'Lo que te toca' : 'Lo que depende de ti',
+        body: assigned
+          ? 'Tus tareas pendientes en este proyecto. Al terminar una, márcala «En revisión» y DeerSystems la cierra.'
+          : 'Tus tareas pendientes. Al terminar una, márcala «En revisión» y nosotros la cerramos.',
       },
     );
   }
@@ -51,7 +56,9 @@ function projectSteps(me: Me): Step[] {
     tab: 'avances',
     target: 'project-tabs',
     title: 'Todo en pestañas',
-    body: client
+    body: assigned
+      ? 'En «Avances» ves lo que hace el equipo; en «Plan de trabajo», tus tareas, el cronograma y las reuniones; en «Documentación», los archivos del proyecto. En las tareas solo aparecen las tuyas.'
+      : client
       ? 'Avances del equipo · Plan de trabajo (tareas, cronograma y reuniones) · Documentación · Informes · Alcance · Pagos.'
       : `Avances · Plan de trabajo (tareas, cronograma y reuniones) · Documentación (compartida o interna) · Informes · ${owner ? 'Alcance y propuesta · Pagos.' : 'Alcance.'}`,
   });
@@ -70,7 +77,9 @@ function projectSteps(me: Me): Step[] {
       tab: 'tareas',
       target: 'project-filters',
       title: 'Vistas y filtros',
-      body: client
+      body: assigned
+        ? 'Ve tus tareas en lista, tablero o calendario, ordenadas por fecha de entrega. Puedes buscar u ocultar las completadas.'
+        : client
         ? 'Ve las tareas en lista, tablero o calendario. «Mías» deja solo las tuyas; también puedes buscar u ocultar las completadas.'
         : 'Lista, tablero (arrastra entre columnas) o calendario. Filtra por lado, responsable o nombre.',
     },
@@ -78,8 +87,10 @@ function projectSteps(me: Me): Step[] {
       page: 'project',
       tab: 'tareas',
       target: 'project-tasks',
-      title: client ? 'Tus tareas y nuestras entregas' : 'Tareas y entregas',
-      body: client
+      title: assigned ? 'Tus asignaciones' : client ? 'Tus tareas y nuestras entregas' : 'Tareas y entregas',
+      body: assigned
+        ? `Aquí está lo que tienes asignado: las tareas a tu cargo («Cliente · ${me.name.split(' ')[0] || 'tu nombre'}») y las entregas que revisas («◆ Entrega · revisa ${me.name.split(' ')[0] || 'tu nombre'}»). Ábrela para ver qué hay que hacer y el criterio de terminado, cambiar el estado, comentar o adjuntar archivos.`
+        : client
         ? 'Cada tarea dice de quién es y cuándo vence; en las tuyas cambias el estado. Las marcadas «◆ Entrega» las revisas tú: apruébalas o pide ajustes desde su detalle.'
         : 'Ábrela para editar, comentar o adjuntar. Las «◆ Entrega» las aprueba el cliente o pide ajustes; cada pedido es una ronda («↺ Ajuste N»). Las demás son operativas y las cierra el equipo.',
     },
@@ -128,6 +139,42 @@ function stepsFor(me: Me): Step[] {
     title: 'Vuelve cuando quieras',
     body: 'Con este botón repites el recorrido.',
   };
+
+  // Persona del equipo del cliente asignada a tareas (solo ve lo suyo): un recorrido centrado en sus asignaciones.
+  if (me.role === 'client' && me.ownTasks) {
+    const company = me.client?.name ?? 'tu empresa';
+    return [
+      {
+        page: 'home',
+        title: hello,
+        body: `Te agregaron al equipo de ${company} en DeerSystems Partners. Aquí ves lo que te toca en cada proyecto: tus tareas, las entregas que revisas y las reuniones. Te lo mostramos en un minuto.`,
+      },
+      {
+        page: 'home',
+        target: 'my-meetings',
+        optional: true,
+        title: 'Tus reuniones',
+        body: 'Las próximas reuniones con DeerSystems: únete a Meet desde aquí, confirma las que están por confirmar o pide otro horario.',
+      },
+      { page: 'home', target: 'projects', title: 'Tus proyectos', body: 'Los proyectos en los que participas, con su avance. Vamos a abrir uno.' },
+      ...projectSteps(me),
+      {
+        page: 'home',
+        target: 'my-docs',
+        optional: true,
+        title: 'Documentación',
+        body: 'Si te piden un documento (accesos, contratos, archivos), súbelo aquí. También encuentras lo que DeerSystems comparte con tu empresa.',
+      },
+      calendar,
+      {
+        target: 'bell',
+        title: 'Avisos',
+        body: 'Te avisamos cuando te asignan una tarea, cuando una entrega queda lista para tu revisión y cuando te comentan. Al abrir el aviso vas directo a la tarea.',
+      },
+      { target: 'account', title: 'Mi cuenta', body: 'Elige qué avisos recibir (en la app o por correo) y cambia tu contraseña.' },
+      help,
+    ];
+  }
 
   if (me.role === 'client') {
     return [

@@ -46,7 +46,7 @@ export function MyMeetings() {
   };
 
   return (
-    <section className="section mymeet">
+    <section className="section mymeet" data-tour="my-meetings">
       <div className="section__head">
         <h2>Reuniones</h2>
         <span className="mono">{data.pending.length + data.upcoming.length}</span>
