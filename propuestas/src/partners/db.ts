@@ -1129,6 +1129,12 @@ export function tourDone(accountId: number | null): boolean {
   return !!one<{ d: number }>('SELECT tour_done AS d FROM accounts WHERE id = ?', accountId)?.d;
 }
 
+// Tour nuevo para las personas del cliente asignadas a sus tareas: lo ven una vez más (aunque ya hubieran terminado el anterior).
+if (!getSetting<boolean>('tour_assigned_v1')) {
+  db.prepare("UPDATE accounts SET tour_done = 0 WHERE role = 'client' AND own_tasks = 1").run();
+  setSetting('tour_assigned_v1', true);
+}
+
 export function setTourDone(accountId: number | null, done: boolean): void {
   if (accountId === null) setSetting('owner_tour_done', done);
   else db.prepare('UPDATE accounts SET tour_done = ? WHERE id = ?').run(done ? 1 : 0, accountId);

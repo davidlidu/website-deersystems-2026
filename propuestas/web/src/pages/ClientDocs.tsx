@@ -134,7 +134,7 @@ export function ClientDocs({
   const count = (c: Category) => docs.filter((d) => d.category === c).length;
 
   return (
-    <section className="section">
+    <section className="section" data-tour={client ? 'my-docs' : undefined}>
       <div className="section__head">
         <h2>Documentación</h2>
         <span className="mono">{docs.length}</span>

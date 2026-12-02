@@ -702,7 +702,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         tourDone: v.kind !== 'owner' && v.preview ? true : db.tourDone(v.kind === 'owner' ? null : v.account.id),
         ...(v.kind !== 'owner' && v.preview ? { preview: true } : {}),
         ...(v.kind === 'owner' ? { proposalsUrl: `${PUBLIC_URL}/admin` } : {}),
-        ...(v.kind === 'client' ? { client: db.getClient(v.clientId), billing: v.billing } : {}),
+        ...(v.kind === 'client' ? { client: db.getClient(v.clientId), billing: v.billing, ownTasks: !!v.account.own_tasks } : {}),
       });
 
     case 'POST me/password': {

@@ -155,7 +155,7 @@ function MyForms() {
   if (!data?.length) return null;
   const label = { pendiente: 'Por llenar', en_progreso: 'Sin terminar', enviado: 'Enviado' } as const;
   return (
-    <section className="section">
+    <section className="section" data-tour="my-forms">
       <div className="section__head">
         <h2>Formularios</h2>
         <span className="mono">{data.length}</span>

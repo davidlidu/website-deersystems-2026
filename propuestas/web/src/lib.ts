@@ -149,6 +149,8 @@ export interface Me {
   client?: { id: number; name: string };
   /** Cliente: si ve pagos, precios y cuentas de cobro (una persona adicional, p. ej. un ejecutivo, puede no verlos). */
   billing?: boolean;
+  /** Persona del equipo del cliente que solo ve sus tareas (las asignadas y las entregas que revisa). */
+  ownTasks?: boolean;
   /** «Ver como»: eres tú mirando con los permisos de esta persona (solo lectura). */
   preview?: boolean;
 }
