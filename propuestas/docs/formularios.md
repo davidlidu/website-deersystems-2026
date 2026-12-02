@@ -23,9 +23,15 @@
 ## Dónde quedan las respuestas
 - En **Clientes → Formularios → Enviados a clientes** y en la **ficha del cliente** (sección *Formularios y onboardings*): estado, avance, respuestas, archivos y comentarios.
 - Te llega el aviso «Cliente envió «…»» (campana, correo y push).
-- Los archivos se guardan en el servidor (`/data/form-files`), no en Drive; solo los descargan tú y el cliente dueño.
+- **Los archivos van a Google Drive**, en *DeerSystems Partners / {Cliente} / Formularios / {Título del formulario} ({n.º})*. No ocupan espacio en el servidor. Desde Partners solo los descargan tú y el cliente dueño. Si al subir Google no está conectado o falla, el archivo queda en el servidor (`/data/form-files`) y se pasa a Drive solo: al arrancar y luego cada hora. Los que ya estaban en el servidor antes de este cambio también se pasan. Al quitar un archivo o borrar un envío, va a la papelera de Drive.
 
 ## Para la IA
-Las respuestas quedan ligadas al cliente, junto con sus reuniones, transcripciones, resúmenes, tareas y avances. El conector de Claude (MCP) tiene la herramienta **get_client_forms** para leerlas. La consulta «pregúntale a la IA por el cliente» desde Partners es la siguiente fase.
+Las respuestas quedan ligadas al cliente, junto con sus reuniones, transcripciones, resúmenes, tareas y avances. El conector de Claude (MCP) tiene dos herramientas:
+
+- **get_client_forms**: los formularios del cliente con sus respuestas en texto y la lista de archivos (`fileId`, `driveFileId`, enlace de Drive).
+- **get_form_file**: un archivo por su `fileId`. Si es Word, Excel, PowerPoint o texto, devuelve su contenido. Los PDF e imágenes se abren con el conector de **Google Drive** usando `driveFileId`.
+
+## Formularios sugeridos en las reuniones
+Al resumir una reunión, la IA también detecta la información que quedó por aclarar o por entregar (datos, accesos, listados, decisiones con opciones, logos, catálogos, documentos) y sugiere **formularios para el cliente**, con sus preguntas y el tipo de cada una. Nunca pide contraseñas. En la reunión aparecen en **Formularios sugeridos para el cliente**: **Crear en Formularios** lo deja listo para revisarlo y enviarlo.
 
 Tablas: `forms`, `form_links`, `form_files`.

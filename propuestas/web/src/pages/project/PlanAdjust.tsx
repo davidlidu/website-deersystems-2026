@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, formatDate, usd } from '../../lib';
+import { appendDictation, Dictate } from '../../Dictate';
 import { useAction, useToast } from '../../ui';
 
 /**
@@ -149,6 +150,7 @@ function PlanAdjustDialog({ projectId, onClose, onApplied }: { projectId: number
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) ask();
               }}
             />
+            <Dictate disabled={thinking || busy} onText={(said) => setText((t) => appendDictation(t, said))} />
             <label className="scope-check" title="Para una excepción acordada: las tareas pueden caer en sábado o domingo. Las reuniones siguen de lunes a viernes.">
               <input type="checkbox" checked={weekends} disabled={thinking || busy} onChange={(e) => setWeekends(e.target.checked)} />
               <span>

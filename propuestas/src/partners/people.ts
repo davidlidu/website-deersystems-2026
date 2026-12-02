@@ -117,7 +117,7 @@ async function distribute(p: { projectName: string; scope: string; phases: { nam
   const people = p.people.map((x) => ({ key: x.key, name: x.name, side: x.side, skills: x.skills || '(sin detalle)', orquestador: x.lead }));
   const tasks = p.phases.flatMap((ph, i) => ph.tasks.map((t, j) => ({ id: `${i}.${j}`, phase: ph.name, title: t.title, description: t.description.slice(0, 300), side: t.side })));
   const { data, completion } = await completeJson<Record<string, unknown>>({
-    profile: 'propuestas',
+    profile: 'ajustes',
     purpose: 'reparto del trabajo del proyecto',
     system: `Eres el asistente de operaciones de DeerSystems. Repartes las tareas de un proyecto compartido entre las personas del equipo según sus habilidades.
 Responde SOLO con un objeto JSON válido, en español, sin comentarios ni texto adicional.`,

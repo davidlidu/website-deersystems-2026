@@ -4,6 +4,7 @@ import { ErrorBox, Link, Loading, MoneyInput, PageHead, SecretBox, useAction, us
 import type { ClientApproval, ProposalRow } from './Proposals';
 import { DraftHead, DraftRow, patchDrafts, withPercents } from './project/Payments';
 import { OWNER, PeopleEditor, withOwner } from './project/People';
+import { appendDictation, Dictate } from '../Dictate';
 import { slotLabel, useSlotCheck } from './project/Schedule';
 
 interface DraftTask {
@@ -178,6 +179,7 @@ function AdjustPlan({ onAdjust, onUndo, canUndo }: { onAdjust: (instruction: str
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send();
         }}
       />
+      <Dictate disabled={busy} onText={(said) => setText((t) => appendDictation(t, said))} />
       <div className="adjust-plan__foot">
         <span className="adjust-plan__examples">
           {EXAMPLES.map((ex) => (

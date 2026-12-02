@@ -349,6 +349,8 @@ export interface Meeting {
   proposedTasks?: { title: string; description: string; side: Side; dueDate: string | null }[];
   /** Ajustes que el cliente pidió en la reunión sobre entregas que ya existen (detectados por la IA). */
   proposedChanges?: { taskId: number; request: string; title: string; status: TaskStatus; round: number }[];
+  /** Formularios que la IA sugiere enviarle al cliente para aclarar o reunir información. */
+  proposedForms?: { title: string; why: string; fields: { type: string; label: string; help: string; required: boolean; options: string[] }[] }[];
   hasTranscript?: boolean;
   transcriptSource?: 'meet' | 'manual' | 'drive' | null;
   transcriptUrl?: string | null;

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { AiError, completeJson } from '../ai.ts';
@@ -11,6 +11,7 @@ import { brandedMessage } from '../mail.ts';
 import type { Viewer } from './auth.ts';
 import { clientSees, EMAIL_RE, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
+import { officeText } from './attachments.ts';
 import { notify } from './notify.ts';
 
 /**
@@ -94,6 +95,15 @@ sqlite.exec(`
 `);
 
 const FILES_DIR = join(DATA_DIR, 'form-files');
+// Los archivos que sube el cliente van a su carpeta de Drive (DeerSystems Partners / Cliente / Formularios / Formulario):
+// no ocupan espacio en el servidor y se pueden abrir con el conector de Google Drive. Sin Google conectado quedan en
+// el servidor y se pasan a Drive después (startFormFilesToDrive).
+for (const [col, def] of [
+  ['drive_file_id', 'TEXT'],
+  ['drive_url', 'TEXT'],
+] as const) {
+  if (!(sqlite.prepare('PRAGMA table_info(form_files)').all() as { name: string }[]).some((c) => c.name === col)) sqlite.exec(`ALTER TABLE form_files ADD COLUMN ${col} ${def}`);
+}
 const MAX_FILE = 15 * 1024 * 1024;
 const MAX_FILES = 40;
 const now = () => new Date().toISOString();
@@ -190,6 +200,92 @@ interface FileRow {
   mime: string;
   size: number;
   created_at: string;
+  drive_file_id: string | null;
+  drive_url: string | null;
+}
+
+/** Carpeta de Drive del envío: DeerSystems Partners / Cliente / Formularios / {título del formulario}. */
+async function linkFolder(l: { id: number; client_id: number; def: string }): Promise<string> {
+  const client = db.getClient(l.client_id)!;
+  const root = await google.rootFolder();
+  const clientFolder = await google.ensureFolder(db.clientFolder(client.id), client.name, root.id, (id) => db.setClientFolder(client.id, id));
+  const formsKey = `client_forms_folder:${client.id}`;
+  const forms = await google.ensureFolder(db.getSetting<string>(formsKey), 'Formularios', clientFolder, (id) => db.setSetting(formsKey, id));
+  const key = `form_link_folder:${l.id}`;
+  const title = cleanDef(parse(l.def, {})).title || 'Formulario';
+  return google.ensureFolder(db.getSetting<string>(key), `${title} (${l.id})`, forms, (id) => db.setSetting(key, id));
+}
+
+/** Sube el archivo a Drive. Devuelve false si no se pudo (sin Google conectado o un error): queda en el servidor. */
+async function toDrive(f: FileRow, l: { id: number; client_id: number; def: string }, data: Buffer): Promise<boolean> {
+  if (!google.connectionStatus().connected) return false;
+  try {
+    const up = await google.uploadFile(await linkFolder(l), f.name, f.mime, data);
+    sqlite.prepare('UPDATE form_files SET drive_file_id = ?, drive_url = ? WHERE id = ?').run(up.id, up.webViewLink ?? google.fileUrl(up.id), f.id);
+    return true;
+  } catch (err) {
+    console.warn(`Drive: no se pudo subir «${f.name}» del formulario ${l.id}:`, (err as Error).message);
+    return false;
+  }
+}
+
+/** Pasa a Drive los archivos de formularios que quedaron en el servidor (subidos sin Google conectado o antes de este cambio). */
+export function startFormFilesToDrive(): void {
+  const run = async () => {
+    if (!google.connectionStatus().connected) return;
+    const rows = sqlite.prepare('SELECT * FROM form_files WHERE drive_file_id IS NULL ORDER BY id LIMIT 50').all() as unknown as FileRow[];
+    for (const f of rows) {
+      const l = sqlite.prepare('SELECT id, client_id, def FROM form_links WHERE id = ?').get(f.link_id) as { id: number; client_id: number; def: string } | undefined;
+      const data = l ? await readFile(filePath(f)).catch(() => null) : null;
+      if (!l || !data) continue;
+      if (await toDrive(f, l, data)) await rm(filePath(f), { force: true });
+    }
+    // Carpetas de envíos que ya quedaron vacías.
+    for (const dir of await readdir(FILES_DIR).catch(() => [] as string[])) {
+      if (!(await readdir(join(FILES_DIR, dir)).catch(() => ['x'])).length) await rm(join(FILES_DIR, dir), { recursive: true, force: true });
+    }
+  };
+  setTimeout(() => run().catch((err) => console.warn('Formularios a Drive:', err.message)), 45_000).unref();
+  setInterval(() => run().catch(() => {}), 60 * 60_000).unref();
+}
+
+/**
+ * Un archivo de formulario para el conector (MCP): dónde está en Drive y, si es Word, Excel, PowerPoint o texto, su
+ * contenido. Los PDF e imágenes se abren con el conector de Google Drive usando `driveFileId`.
+ */
+export async function formFileForMcp(id: number) {
+  const f = sqlite.prepare('SELECT * FROM form_files WHERE id = ?').get(id) as unknown as FileRow | undefined;
+  if (!f) throw new HttpError(404, 'El archivo no existe.');
+  let data: Buffer | null = null;
+  try {
+    data = f.drive_file_id ? Buffer.from(await (await google.downloadFile(f.drive_file_id)).arrayBuffer()) : await readFile(filePath(f));
+  } catch {
+    data = null;
+  }
+  let text: string | null = null;
+  const ext = extname(f.name).toLowerCase();
+  if (data && ['.docx', '.xlsx', '.pptx'].includes(ext)) {
+    try {
+      text = officeText(f.name, data).slice(0, 60_000);
+    } catch {
+      text = null;
+    }
+  } else if (data && /^text\/|csv/.test(f.mime)) text = data.toString('utf8').slice(0, 60_000);
+  return {
+    id: f.id,
+    name: f.name,
+    mime: f.mime,
+    size: f.size,
+    uploadedAt: f.created_at,
+    driveFileId: f.drive_file_id,
+    driveUrl: f.drive_url,
+    text,
+    note: text
+      ? null
+      : f.drive_file_id
+        ? 'Es un PDF, una imagen o un formato antiguo de Office: ábrelo con el conector de Google Drive usando driveFileId.'
+        : 'Aún está en el servidor (se pasa a Drive en la próxima hora).',
+  };
 }
 const filePath = (f: Pick<FileRow, 'id' | 'link_id'>) => join(FILES_DIR, String(f.link_id), String(f.id));
 const filesOf = (linkId: number) => sqlite.prepare('SELECT * FROM form_files WHERE link_id = ? ORDER BY id').all(linkId) as unknown as FileRow[];
@@ -274,7 +370,7 @@ function linkDetail(l: LinkRow, base = '/api') {
     def: cleanDef(parse(l.def, {})),
     answers: parse<Record<string, unknown>>(l.answers, {}),
     comment: l.comment,
-    fileList: filesOf(l.id).map((f) => ({ id: f.id, fieldId: f.field_id, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, url: `${base}/form-files/${f.id}` })),
+    fileList: filesOf(l.id).map((f) => ({ id: f.id, fieldId: f.field_id, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, url: `${base}/form-files/${f.id}`, driveUrl: f.drive_url })),
   };
 }
 
@@ -299,12 +395,14 @@ export function answersText(l: LinkRow): string {
 }
 
 /** Formularios de un cliente con sus respuestas en texto (para la IA en la próxima fase y el conector MCP). */
-export function clientFormsText(clientId: number): { title: string; status: string; submittedAt: string | null; text: string }[] {
+export function clientFormsText(clientId: number) {
   return (sqlite.prepare('SELECT * FROM form_links WHERE client_id = ? ORDER BY id DESC').all(clientId) as unknown as LinkRow[]).map((l) => ({
     title: cleanDef(parse(l.def, {})).title,
     status: l.status,
     submittedAt: l.submitted_at,
     text: answersText(l),
+    // Archivos que subió el cliente: léelos con get_form_file (o con el conector de Google Drive por driveFileId).
+    files: filesOf(l.id).map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: f.size, driveFileId: f.drive_file_id, driveUrl: f.drive_url })),
   }));
 }
 
@@ -465,6 +563,7 @@ export async function handleForms(route: string, id: number, req: IncomingMessag
     case 'DELETE form-links/:id': {
       requireOwner(v);
       const l = visibleLink(id, v);
+      for (const f of filesOf(l.id)) if (f.drive_file_id) await google.trashFile(f.drive_file_id).catch(() => {});
       sqlite.prepare('DELETE FROM form_links WHERE id = ?').run(l.id);
       await rm(join(FILES_DIR, String(l.id)), { recursive: true, force: true });
       json(res, 200, { ok: true });
@@ -503,6 +602,23 @@ export async function handleForms(route: string, id: number, req: IncomingMessag
 
 async function serveFile(req: IncomingMessage, res: ServerResponse, f: FileRow) {
   const safe = f.name.replace(/[^\w.\- ()áéíóúñÁÉÍÓÚÑ]/g, '_');
+  if (f.drive_file_id) {
+    let r: Response;
+    try {
+      r = await google.downloadFile(f.drive_file_id);
+    } catch (err) {
+      throw err instanceof google.GoogleError ? new HttpError(502, err.message) : err;
+    }
+    res.writeHead(200, {
+      'Content-Type': f.mime,
+      'Content-Disposition': `${f.mime.startsWith('image/') || f.mime === 'application/pdf' ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(safe)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+    });
+    res.end(Buffer.from(await r.arrayBuffer()));
+    return;
+  }
   const ok = await sendFile(req, res, filePath(f), {
     'Content-Type': f.mime,
     'Content-Disposition': `${f.mime.startsWith('image/') || f.mime === 'application/pdf' ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(safe)}`,
@@ -587,8 +703,11 @@ export async function handlePublicForms(req: IncomingMessage, res: ServerRespons
         .prepare('INSERT INTO form_files (link_id, field_id, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(l.id, fieldId, name, ALLOWED[ext], data.length, now()).lastInsertRowid,
     );
-    await mkdir(join(FILES_DIR, String(l.id)), { recursive: true });
-    await writeFile(filePath({ id: fileId, link_id: l.id }), data);
+    const row = sqlite.prepare('SELECT * FROM form_files WHERE id = ?').get(fileId) as unknown as FileRow;
+    if (!(await toDrive(row, l, data))) {
+      await mkdir(join(FILES_DIR, String(l.id)), { recursive: true });
+      await writeFile(filePath({ id: fileId, link_id: l.id }), data);
+    }
     sqlite.prepare("UPDATE form_links SET status = 'en_progreso', updated_at = ? WHERE id = ?").run(now(), l.id);
     return json(res, 201, detail());
   }
@@ -596,7 +715,8 @@ export async function handlePublicForms(req: IncomingMessage, res: ServerRespons
     const f = filesOf(l.id).find((x) => x.id === Number(parts[2]));
     if (!f) throw new HttpError(404, 'El archivo no existe.');
     sqlite.prepare('DELETE FROM form_files WHERE id = ?').run(f.id);
-    await rm(filePath(f), { force: true });
+    if (f.drive_file_id) await google.trashFile(f.drive_file_id).catch(() => {});
+    else await rm(filePath(f), { force: true });
     return json(res, 200, detail());
   }
   throw new HttpError(404, 'Ruta no encontrada.');

@@ -16,7 +16,7 @@ interface Price {
   input: number;
   output: number;
 }
-type Profile = 'propuestas' | 'reuniones';
+type Profile = 'propuestas' | 'ajustes' | 'reuniones';
 interface Route {
   primary: Target;
   fallback: Target | null;
@@ -52,13 +52,19 @@ const PROVIDER_NAME: Record<Provider, string> = { gemini: 'Google Gemini', openr
 const PROFILE_INFO: Record<Profile, { eyebrow: string; title: string; hint: string; privacy: string }> = {
   propuestas: {
     eyebrow: 'Uso 1',
-    title: 'Propuestas',
-    hint: 'Lee la propuesta aprobada, detecta las opciones (A / B) y arma el plan de trabajo.',
+    title: 'Propuestas (generar)',
+    hint: 'Arma propuestas desde un correo o una descripción, lee la propuesta aprobada y arma el plan de trabajo, ajusta el alcance. Necesita redactar y razonar: usa un modelo fuerte (p. ej. anthropic/claude-sonnet-5.5).',
     privacy:
       'El contenido es tuyo, así que puedes usar modelos gratis. Si un modelo gratis falla con esta casilla activa, desmárcala y permite el entrenamiento con modelos gratis en openrouter.ai/settings/privacy.',
   },
-  reuniones: {
+  ajustes: {
     eyebrow: 'Uso 2',
+    title: 'Ajustes del plan (fechas y cronograma)',
+    hint: 'Ajustar con IA el plan (correr fechas, reprogramar reuniones, cronograma), el plan de pagos, marcar entregas, repartir tareas y detectar solicitudes en el correo. Son cambios mecánicos en JSON: basta un modelo rápido y barato (p. ej. ~openai/gpt-luna-latest o Gemini Flash).',
+    privacy: 'Recibe el plan, las fechas y el alcance del proyecto (y, al detectar solicitudes, el texto de los correos). Si prefieres que no se use para entrenar, deja la casilla activa.',
+  },
+  reuniones: {
+    eyebrow: 'Uso 3',
     title: 'Reuniones y transcripciones',
     hint: 'Resume las reuniones grabadas en Meet y saca las tareas de cada parte (fase 4).',
     privacy:

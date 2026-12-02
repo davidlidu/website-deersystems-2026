@@ -133,7 +133,7 @@ interface Verdict {
 
 async function classify(m: google.InboxMessage): Promise<{ v: Verdict; ai: Record<string, unknown> }> {
   const { data, completion } = await completeJson<Verdict>({
-    profile: 'propuestas',
+    profile: 'ajustes',
     purpose: 'solicitud',
     system: `Eres el asistente de DeerSystems, agencia colombiana de desarrollo web, e-commerce, automatización e IA. Lees UN correo recibido y decides si es una SOLICITUD DE COTIZACIÓN O PROPUESTA de un cliente o agencia (pide precio, alcance, propuesta, presupuesto o ajustes nuevos que hay que cotizar).
 NO lo es: facturas, notificaciones automáticas, boletines, publicidad, respuestas de seguimiento sin pedido nuevo, correos internos, ofertas de proveedores para venderle a DeerSystems.

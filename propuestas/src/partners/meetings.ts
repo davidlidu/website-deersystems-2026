@@ -41,7 +41,14 @@ export interface ProposedTask {
 }
 
 /** Ajustes que el cliente pidió en la reunión sobre una entrega que ya existe (en revisión o completada). */
-export interface ProposedChange {
+export /** Formulario que la IA sugiere enviarle al cliente después de la reunión. */
+interface ProposedForm {
+  title: string;
+  why: string;
+  fields: { type: string; label: string; help: string; required: boolean; options: string[] }[];
+}
+
+interface ProposedChange {
   taskId: number;
   request: string;
 }
@@ -67,6 +74,8 @@ interface Row {
   proposed_tasks: string;
   /** Ajustes sobre entregas existentes que detectó la IA (JSON: ProposedChange[]). */
   proposed_changes: string;
+  /** Formularios que la IA sugiere enviarle al cliente para aclarar o reunir información que quedó pendiente. */
+  proposed_forms: string;
   task_ids: string;
   /** Fase del proyecto a la que pertenece la reunión (null = fuera de las fases). */
   phase_id: number | null;
@@ -144,6 +153,7 @@ if (!(sqlite.prepare('PRAGMA table_info(meetings)').all() as { name: string }[])
   add('tentative', 'INTEGER NOT NULL DEFAULT 0');
   add('pending_attendees', 'TEXT');
   add('proposed_changes', "TEXT NOT NULL DEFAULT '[]'");
+  add('proposed_forms', "TEXT NOT NULL DEFAULT '[]'");
   add('client_proposal', 'TEXT');
 }
 
@@ -425,6 +435,7 @@ function view(m: Row, v: Viewer) {
           calendarUrl: m.calendar_url,
           pendingAttendees: parse<string[]>(m.pending_attendees, []),
           proposedTasks: parse<ProposedTask[]>(m.proposed_tasks, []),
+          proposedForms: parse<ProposedForm[]>(m.proposed_forms, []),
           proposedChanges: parse<ProposedChange[]>(m.proposed_changes, []).flatMap((c) => {
             const t = db.getTask(c.taskId);
             return t && t.project_id === m.project_id ? [{ ...c, title: t.title, status: t.status, round: t.revision_round ?? 0 }] : [];
@@ -638,7 +649,7 @@ async function generate(m: Row): Promise<void> {
   const attendees = parse<Attendee[]>(m.attendees, []);
   const date = new Date(m.start_at).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 
-  const { data, completion } = await completeJson<{ summary?: unknown; agreements?: unknown; tasks?: unknown; changes?: unknown }>({
+  const { data, completion } = await completeJson<{ summary?: unknown; agreements?: unknown; tasks?: unknown; changes?: unknown; forms?: unknown }>({
     profile: 'reuniones',
     purpose: 'reunion',
     system: SYSTEM,
@@ -664,6 +675,15 @@ Devuelve:
   ],
   "changes": [
     { "taskId": 12, "request": "los ajustes que el cliente pidió sobre esa entrega, concretos y en viñetas si son varios" }
+  ],
+  "forms": [
+    {
+      "title": "título del formulario para el cliente (p. ej. «Datos para configurar el CRM»)",
+      "why": "para qué lo necesitamos, en una frase, según lo que quedó pendiente en la reunión",
+      "fields": [
+        { "label": "pregunta concreta", "type": "texto | parrafo | email | telefono | numero | fecha | url | unica | multiple | lista | sino | escala | archivo", "help": "ayuda corta o vacío", "required": true, "options": ["solo para unica, multiple y lista"] }
+      ]
+    }
   ]
 }
 
@@ -674,6 +694,8 @@ Reglas:
 - "changes": solo cuando el cliente pidió cambios, correcciones o ajustes sobre una de las ENTREGAS listadas arriba (usa su id). Un ajuste a una entrega existente va en "changes", no como tarea nueva. Si el cliente la aprobó o no pidió cambios, no la incluyas. Si no hay, [].
 - Convierte las fechas relativas ("el viernes", "en dos semanas") a YYYY-MM-DD tomando como referencia el ${date}. Si no se dijo fecha, null.
 - No incluyas comentarios internos ni opiniones sobre el cliente: este texto lo leerá el cliente.
+- "forms": formularios para enviarle al cliente cuando en la reunión quedó información por aclarar o por entregar que conviene recoger por escrito: datos, accesos, listados (productos, usuarios, sedes), decisiones con opciones, contenidos o archivos (logos, catálogos, documentos legales). Agrupa lo relacionado en un solo formulario; entre 3 y 15 preguntas cada uno, con el tipo que corresponda ("archivo" para pedir un archivo concreto, "unica" o "multiple" para elegir entre opciones que se mencionaron). Solo lo que se habló; si no quedó nada así pendiente, []. No repitas lo que ya va como tarea del cliente si basta con la tarea.
+- No pidas contraseñas en los formularios: para accesos, pide el usuario o que se comparta el acceso.
 
 TRANSCRIPCIÓN:
 """
@@ -695,7 +717,23 @@ ${m.transcript.slice(0, 400_000)}
     .map((c: Record<string, unknown>) => ({ taskId: Number(c?.taskId), request: str(c?.request, 4000) }))
     .filter((c, i, list) => deliveryIds.has(c.taskId) && c.request.length >= 5 && list.findIndex((x) => x.taskId === c.taskId) === i)
     .slice(0, 20);
+  const TYPES = ['texto', 'parrafo', 'email', 'telefono', 'numero', 'fecha', 'url', 'unica', 'multiple', 'lista', 'sino', 'escala', 'archivo'];
+  const forms: ProposedForm[] = (Array.isArray(data.forms) ? data.forms : [])
+    .slice(0, 4)
+    .map((f: Record<string, unknown>) => ({
+      title: str(f?.title, 200),
+      why: str(f?.why, 500),
+      fields: (Array.isArray(f?.fields) ? f.fields : []).slice(0, 25).flatMap((x: Record<string, unknown>) => {
+        const type = TYPES.includes(String(x?.type)) ? String(x.type) : 'texto';
+        const label = str(x?.label, 300);
+        const options = (Array.isArray(x?.options) ? x.options : []).map((o) => str(o, 200)).filter(Boolean).slice(0, 20);
+        if (!label || (['unica', 'multiple', 'lista'].includes(type) && options.length < 2)) return [];
+        return [{ type, label, help: str(x?.help, 400), required: x?.required === true, options }];
+      }),
+    }))
+    .filter((f) => f.title && f.fields.length);
   update(m.id, {
+    proposed_forms: JSON.stringify(forms),
     proposed_changes: JSON.stringify(changes),
     summary: str(data.summary, 20_000),
     agreements: JSON.stringify((Array.isArray(data.agreements) ? data.agreements : []).map((a) => str(a, 500)).filter(Boolean).slice(0, 30)),
@@ -708,7 +746,7 @@ ${m.transcript.slice(0, 400_000)}
     actor: null,
     projectId: m.project_id,
     title: `Resumen listo para revisar: «${m.title}»`,
-    body: `${tasks.length} tareas propuestas${changes.length ? ` · ${changes.length} ${changes.length === 1 ? 'entrega con ajustes' : 'entregas con ajustes'}` : ''}`,
+    body: `${tasks.length} tareas propuestas${changes.length ? ` · ${changes.length} ${changes.length === 1 ? 'entrega con ajustes' : 'entregas con ajustes'}` : ''}${forms.length ? ` · ${forms.length} ${forms.length === 1 ? 'formulario sugerido' : 'formularios sugeridos'}` : ''}`,
     path: `/reuniones/${m.id}`,
   });
 }

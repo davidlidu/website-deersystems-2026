@@ -86,7 +86,7 @@ async function detectDeliveries(project: db.Project) {
   if (!tasks.length) return { suggestions: [], ai: null };
   const phases = new Map(db.listPhases(project.id).map((p) => [p.id, p.name]));
   const { data, completion } = await completeJson<{ deliveries?: unknown }>({
-    profile: 'propuestas',
+    profile: 'ajustes',
     purpose: 'entregas al cliente',
     system: 'Eres el asistente de operaciones de DeerSystems. Clasificas las tareas de un proyecto. Responde SOLO con JSON válido.',
     prompt: `Proyecto: "${project.name}".

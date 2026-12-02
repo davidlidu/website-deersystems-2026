@@ -20,8 +20,15 @@ export interface Price {
  * Cada uso tiene su propia configuración: las propuestas son tuyas y pueden ir a un modelo gratis;
  * las transcripciones de reuniones son del cliente y van solo a proveedores privados.
  */
-export type Profile = 'propuestas' | 'reuniones';
-export const PROFILES: Profile[] = ['propuestas', 'reuniones'];
+/**
+ * - propuestas: generar (propuestas desde un correo, el plan de trabajo desde la propuesta aprobada, el alcance).
+ *   Pide redactar y razonar bien: un modelo fuerte (p. ej. Claude Sonnet).
+ * - ajustes: cambios mecánicos sobre algo que ya existe (correr fechas, reprogramar reuniones, cronograma, pagos,
+ *   marcar entregas, repartir tareas) y clasificar correos. Es JSON estructurado y repetitivo: un modelo rápido y barato.
+ * - reuniones: transcripciones y lo que es del cliente; solo proveedores privados.
+ */
+export type Profile = 'propuestas' | 'ajustes' | 'reuniones';
+export const PROFILES: Profile[] = ['propuestas', 'ajustes', 'reuniones'];
 
 export interface Route {
   primary: Target;
@@ -41,6 +48,11 @@ const DEFAULT_PROFILES: Record<Profile, Route> = {
   propuestas: {
     primary: { provider: 'gemini', model: 'gemini-flash-latest' },
     fallback: { provider: 'openrouter', model: 'nvidia/nemotron-3-super-120b-a12b:free' },
+    privateOnly: false,
+  },
+  ajustes: {
+    primary: { provider: 'openrouter', model: '~openai/gpt-luna-latest' },
+    fallback: { provider: 'gemini', model: 'gemini-flash-latest' },
     privateOnly: false,
   },
   reuniones: {
@@ -86,7 +98,7 @@ export function publicSettings() {
 }
 
 const isProvider = (v: unknown): v is Provider => v === 'gemini' || v === 'openrouter';
-export const isProfile = (v: unknown): v is Profile => v === 'propuestas' || v === 'reuniones';
+export const isProfile = (v: unknown): v is Profile => v === 'propuestas' || v === 'ajustes' || v === 'reuniones';
 
 export function parseTarget(v: unknown): Target | null {
   if (!v || typeof v !== 'object') return null;

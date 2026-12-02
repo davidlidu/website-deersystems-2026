@@ -6,7 +6,7 @@ import { HttpError, json, readBody, readJson, redirect } from '../http.ts';
 import { clearFailures, clientIp, internalOwnerCookie, rateLimited, readCookies, recordFailure, sessionViewer as viewer, setCookie, type Viewer } from './auth.ts';
 import { requireOwner, str } from './common.ts';
 import * as db from './db.ts';
-import { clientFormsText } from './forms.ts';
+import { clientFormsText, formFileForMcp } from './forms.ts';
 import * as cotizador from './cotizador.ts';
 import * as pdb from '../db.ts';
 
@@ -402,9 +402,18 @@ const TOOLS: Tool[] = [
   {
     name: 'get_client_forms',
     title: 'Formularios del cliente',
-    description: 'Formularios y onboardings que se le enviaron a un cliente, con su estado y todas sus respuestas, archivos y comentarios en texto. Solo lectura.',
+    description:
+      'Formularios y onboardings que se le enviaron a un cliente, con su estado, todas sus respuestas y comentarios en texto, y los archivos que subió (con su fileId y su driveFileId). Solo lectura.',
     inputSchema: schema({ clientId: { type: 'integer' } }, ['clientId']),
     run: async (a) => clientFormsText(num(a.clientId, 'clientId')),
+  },
+  {
+    name: 'get_form_file',
+    title: 'Leer archivo de un formulario',
+    description:
+      'Un archivo que el cliente subió en un formulario (fileId de get_client_forms): su enlace de Google Drive y, si es Word, Excel, PowerPoint o texto, su contenido. Los PDF e imágenes se abren con el conector de Google Drive usando driveFileId. Solo lectura.',
+    inputSchema: schema({ fileId: { type: 'integer' } }, ['fileId']),
+    run: async (a) => formFileForMcp(num(a.fileId, 'fileId')),
   },
   {
     name: 'list_team',
