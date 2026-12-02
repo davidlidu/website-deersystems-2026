@@ -216,6 +216,27 @@ const getLink = (id: number) => sqlite.prepare('SELECT * FROM form_links WHERE i
 const byToken = (t: string) => sqlite.prepare('SELECT * FROM form_links WHERE token = ?').get(t) as unknown as LinkRow | undefined;
 export const formUrl = (token: string) => `${PARTNERS_URL}/f/${token}`;
 
+/**
+ * Crea el enlace de un formulario para un cliente (p. ej. la encuesta de satisfacción del cierre de un proyecto),
+ * con una copia del formulario. El correo lo envía quien llama.
+ */
+export function createFormLink(def: FormDef, clientId: number, projectId: number | null, to: string[]): { id: number; token: string; url: string } {
+  const token = randomBytes(24).toString('base64url');
+  const t = now();
+  const id = Number(
+    sqlite
+      .prepare('INSERT INTO form_links (form_id, client_id, project_id, token, def, sent_to, created_at, updated_at) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?)')
+      .run(clientId, projectId, token, JSON.stringify(cleanDef(def)), JSON.stringify(to), t, t).lastInsertRowid,
+  );
+  return { id, token, url: formUrl(token) };
+}
+
+/** Estado de un enlace: pendiente, en progreso o enviado (respondido). */
+export function formLinkState(id: number): { status: string; submittedAt: string | null; url: string } | null {
+  const l = sqlite.prepare('SELECT status, submitted_at, token FROM form_links WHERE id = ?').get(id) as { status: string; submitted_at: string | null; token: string } | undefined;
+  return l ? { status: l.status, submittedAt: l.submitted_at, url: formUrl(l.token) } : null;
+}
+
 function progress(def: FormDef, answers: Record<string, unknown>, files: FileRow[]) {
   const asked = def.fields.filter((f) => f.type !== 'seccion');
   const done = asked.filter((f) => (f.type === 'archivo' ? files.some((x) => x.field_id === f.id) : !empty(answers[f.id]))).length;

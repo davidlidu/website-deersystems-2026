@@ -9851,3 +9851,65 @@ ul.scope-history__reason {
 .task-reviewer .hint {
   margin-top: 4px;
 }
+
+/* Cierre del proyecto */
+.closing-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--verde);
+  border-radius: var(--r-sm);
+  background: rgba(127, 209, 94, 0.08);
+}
+
+.closing-banner.is-sent {
+  border-color: var(--hairline-strong);
+  background: transparent;
+}
+
+.closing-mods {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.closing-mod {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.closing-mod.is-on {
+  border-color: var(--verde);
+}
+
+.closing-mod span {
+  display: grid;
+  gap: 2px;
+}
+
+.closing-mod strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.closing-mod small {
+  color: var(--mute);
+}
+
+.closing-mod ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 0.8rem;
+  color: var(--body);
+}
