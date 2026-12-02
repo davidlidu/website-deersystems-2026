@@ -222,7 +222,8 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
       !!t.everyone ||
       (assignee === 'ds' && t.side === 'deersystems' && !t.assigneeId) ||
       (assignee.startsWith('t:') && t.side === 'deersystems' && t.assigneeId === Number(assignee.slice(2))) ||
-      (assignee.startsWith('c:') && t.side === 'cliente' && norm(t.clientAssignee ?? '') === norm(assignee.slice(2)));
+      (assignee.startsWith('c:') &&
+        ((t.side === 'cliente' && norm(t.clientAssignee ?? '') === norm(assignee.slice(2))) || norm(t.clientReviewer ?? '') === norm(assignee.slice(2))));
     // Por fecha: lo que se entrega primero arriba (y, a igual entrega, lo que empieza antes); sin fechas, al final.
     const when = (t: Task) => `${t.dueDate ?? t.startDate ?? '9999-99-99'}|${t.startDate ?? t.dueDate ?? '9999-99-99'}`;
     return (data?.tasks ?? [])
@@ -255,6 +256,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
     for (const t of list) if (t.side === 'deersystems' && t.assigneeId) add(`t:${t.assigneeId}`, t.assigneeName ?? (team.data?.find((m) => m.id === t.assigneeId)?.name || 'Equipo'));
     for (const p of data?.people ?? []) if (p.side === 'cliente') add(`c:${p.name}`, `Cliente · ${p.name}`);
     for (const t of list) if (t.side === 'cliente' && t.clientAssignee?.trim()) add(`c:${t.clientAssignee.trim()}`, `Cliente · ${t.clientAssignee.trim()}`);
+    for (const t of list) if (t.clientReviewer?.trim()) add(`c:${t.clientReviewer.trim()}`, `Cliente · ${t.clientReviewer.trim()}`);
     return out;
   }, [data, team.data]);
 

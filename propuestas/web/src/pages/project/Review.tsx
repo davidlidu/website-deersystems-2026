@@ -79,11 +79,11 @@ export function ReviewBlock({ me, task, onDone }: { me: Me; task: Task; onDone: 
 }
 
 /** «◆ Entrega» en la lista de tareas: lo que el cliente revisa y aprueba (lo demás del equipo es operativo). */
-export function DeliveryTag({ task }: { task: Pick<Task, 'clientDelivery'> }) {
+export function DeliveryTag({ task }: { task: Pick<Task, 'clientDelivery' | 'clientReviewer'> }) {
   if (!task.clientDelivery) return null;
   return (
-    <span className="delivery-tag" title="Entrega al cliente: la revisa y la aprueba o pide ajustes">
-      ◆ Entrega
+    <span className="delivery-tag" title={`Entrega al cliente: ${task.clientReviewer ? `la revisa ${task.clientReviewer}` : 'la revisa el cliente'} y la aprueba o pide ajustes`}>
+      ◆ Entrega{task.clientReviewer ? ` · revisa ${task.clientReviewer}` : ''}
     </span>
   );
 }

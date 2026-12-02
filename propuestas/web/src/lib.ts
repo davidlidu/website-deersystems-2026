@@ -204,6 +204,8 @@ export interface Task {
   assigneeName: string | null;
   /** Persona del cliente a cargo (proyectos compartidos), solo en tareas del cliente. */
   clientAssignee?: string | null;
+  /** Entregas al cliente: la persona del cliente que la revisa. */
+  clientReviewer?: string | null;
   /** De todos: tú, tu equipo, el cliente y su equipo. */
   everyone?: boolean;
   startDate: string | null;

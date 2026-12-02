@@ -166,6 +166,8 @@ const STATUS = { type: 'string', enum: [...db.TASK_STATUSES] };
 const SIDE = { type: 'string', enum: ['deersystems', 'cliente'] };
 const CLIENT_ASSIGNEE =
   'Persona del cliente a cargo, en tareas side=cliente: el nombre exacto de una persona de "people" (side=cliente) en get_project; "" = el cliente en general. Para cambiar el responsable de una tarea usa este campo: no lo escribas solo en la descripción.';
+const CLIENT_REVIEWER =
+  'En entregas al cliente (clientDelivery=true): la persona del cliente que la revisa y la aprueba o pide ajustes. Nombre exacto de una persona de "people" (side=cliente) en get_project; "" = el cliente en general.';
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
 /** Tarea compacta: lo que sirve para razonar sobre ella, sin banderas de la interfaz. */
@@ -179,6 +181,7 @@ function task(t: any, phases?: Map<number, string>) {
     // en tareas del cliente, la persona del cliente a cargo ("" = el cliente en general).
     assignee: t.assigneeName,
     clientAssignee: t.side === 'cliente' ? t.clientAssignee || '' : undefined,
+    clientReviewer: t.clientDelivery ? t.clientReviewer || '' : undefined,
     everyone: t.everyone || undefined,
     phase: t.phaseId && phases ? phases.get(t.phaseId) : undefined,
     startDate: t.startDate,
@@ -427,6 +430,7 @@ const TOOLS: Tool[] = [
         phaseId: { type: 'integer', description: 'Fase del proyecto (ver get_project).' },
         assigneeId: { type: 'integer', description: 'Persona del equipo de DeerSystems (ver list_team). Solo en tareas side=deersystems.' },
         clientAssignee: { type: 'string', description: CLIENT_ASSIGNEE },
+        clientReviewer: { type: 'string', description: CLIENT_REVIEWER },
         startDate: DATE,
         dueDate: DATE,
         clientDelivery: { type: 'boolean' },
@@ -435,7 +439,7 @@ const TOOLS: Tool[] = [
     ),
     run: async (a) => {
       const body: Args = { title: text(a.title) };
-      for (const k of ['description', 'side', 'phaseId', 'assigneeId', 'clientAssignee', 'startDate', 'dueDate', 'clientDelivery']) if (a[k] !== undefined) body[k] = a[k];
+      for (const k of ['description', 'side', 'phaseId', 'assigneeId', 'clientAssignee', 'clientReviewer', 'startDate', 'dueDate', 'clientDelivery']) if (a[k] !== undefined) body[k] = a[k];
       const r = await api<any>('POST', `projects/${num(a.projectId, 'projectId')}/tasks`, body);
       return { created: task(r.task), progress: r.progress, url: `${PARTNERS_URL}/proyectos/${a.projectId}?tarea=${r.task.id}` };
     },
@@ -455,6 +459,7 @@ const TOOLS: Tool[] = [
         side: SIDE,
         assigneeId: { type: ['integer', 'null'], description: 'Persona del equipo de DeerSystems (ver list_team); null = DeerSystems/el orquestador. Solo en tareas side=deersystems.' },
         clientAssignee: { type: 'string', description: CLIENT_ASSIGNEE },
+        clientReviewer: { type: 'string', description: CLIENT_REVIEWER },
         phaseId: { type: 'integer' },
         startDate: { ...DATE, type: ['string', 'null'] },
         dueDate: { ...DATE, type: ['string', 'null'] },
@@ -465,7 +470,7 @@ const TOOLS: Tool[] = [
     run: async (a) => {
       const id = num(a.taskId, 'taskId');
       const body: Args = {};
-      for (const k of ['status', 'title', 'description', 'side', 'assigneeId', 'clientAssignee', 'phaseId', 'startDate', 'dueDate', 'clientDelivery']) if (a[k] !== undefined) body[k] = a[k];
+      for (const k of ['status', 'title', 'description', 'side', 'assigneeId', 'clientAssignee', 'clientReviewer', 'phaseId', 'startDate', 'dueDate', 'clientDelivery']) if (a[k] !== undefined) body[k] = a[k];
       if (!Object.keys(body).length) throw new ToolError('No indicaste nada que cambiar.');
       const r = await api<any>('PATCH', `tasks/${id}`, body);
       return { updated: task(r.task ?? r), progress: r.progress };

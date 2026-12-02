@@ -51,9 +51,10 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
  */
 export function accountOwnsTask(a: db.Account, t: db.Task, p?: db.Project | null): boolean {
   if (!a.own_tasks || t.everyone) return true;
-  if (!t.client_assignee) return false;
-  const who = norm(t.client_assignee);
-  if (a.name && norm(a.name) === who) return true;
+  // Suya si está a su cargo o si es la persona que revisa la entrega.
+  const names = [t.client_assignee, t.client_reviewer].filter(Boolean).map(norm);
+  if (!names.length) return false;
+  if (a.name && names.includes(norm(a.name))) return true;
   const project = p ?? db.getProject(t.project_id);
   let people: { name?: unknown; accountId?: unknown }[] = [];
   try {
@@ -61,7 +62,7 @@ export function accountOwnsTask(a: db.Account, t: db.Task, p?: db.Project | null
   } catch {
     people = [];
   }
-  return people.some((x) => x.accountId === a.id && typeof x.name === 'string' && norm(x.name) === who);
+  return people.some((x) => x.accountId === a.id && typeof x.name === 'string' && names.includes(norm(x.name)));
 }
 
 /** ¿Ve todo el proyecto, o solo sus tareas? */
@@ -100,6 +101,7 @@ export function taskView(t: db.Task, v: Viewer, team: Map<number, string>, comme
     assigneeId: t.assignee_id,
     assigneeName: t.assignee_id ? (team.get(t.assignee_id) ?? null) : null,
     clientAssignee: t.client_assignee || null,
+    clientReviewer: t.client_reviewer || null,
     everyone: !!t.everyone,
     startDate: t.start_date,
     dueDate: t.due_date,
