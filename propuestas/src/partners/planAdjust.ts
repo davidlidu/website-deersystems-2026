@@ -294,7 +294,7 @@ async function suggest(project: db.Project, instruction: string, allowWeekends =
   const phases = db.listPhases(project.id);
   const tasks = tasksForAi(project.id);
   const { data, completion } = await completeJson<Record<string, unknown>>({
-    profile: 'propuestas',
+    profile: 'ajustes',
     purpose: 'ajuste del plan del proyecto',
     system: `Eres el asistente de operaciones de DeerSystems. Ajustas el plan de trabajo de un proyecto en marcha según lo que pide el responsable.
 Responde SOLO con un objeto JSON válido, en español, sin comentarios ni texto adicional.`,

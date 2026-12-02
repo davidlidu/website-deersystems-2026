@@ -9913,3 +9913,38 @@ ul.scope-history__reason {
   font-size: 0.8rem;
   color: var(--body);
 }
+
+/* Dictado por voz */
+.dictate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 6px 0;
+}
+
+.dictate--off {
+  font-size: 0.76rem;
+  color: var(--mute);
+}
+
+.dictate .is-recording {
+  border-color: var(--coral, #f2545b);
+  color: var(--coral, #f2545b);
+  animation: dictate-pulse 1.2s ease-in-out infinite;
+}
+
+.dictate__live {
+  color: var(--body);
+  font-style: italic;
+}
+
+.dictate__error {
+  color: var(--coral, #f2545b);
+}
+
+@keyframes dictate-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}

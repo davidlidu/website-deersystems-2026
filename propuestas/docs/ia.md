@@ -6,14 +6,19 @@ Todo pasa por `src/ai.ts`: `complete()` / `completeJson()` con un **perfil**, un
 
 | Perfil | Se usa en | Recomendación |
 |---|---|---|
-| **Propuestas** | Detectar opciones A/B, armar el plan, ajustar el plan, sugerir pagos | Puede ir a modelos gratuitos o que entrenan con datos: la propuesta y los valores son tuyos |
-| **Reuniones** | Resumen, acuerdos y tareas a partir de la transcripción | Dejarlo **privado**: lleva lo que dice el cliente |
+| **Propuestas (generar)** | Propuestas desde un correo o una descripción, detectar opciones A/B, armar el plan desde la propuesta aprobada, ajustar el alcance, adicionales, formularios con IA | Un modelo **fuerte**, porque redacta y razona: `anthropic/claude-sonnet-5.5` (US$2 / US$10 por millón de tokens) |
+| **Ajustes del plan** | Ajustar el plan con IA, al aprobar y en un proyecto en marcha (correr fechas, reprogramar reuniones, cronograma), plan de pagos, marcar entregas al cliente, repartir tareas y detectar solicitudes de cotización en el correo | Un modelo **rápido y barato**, porque son cambios mecánicos en JSON: `~openai/gpt-luna-latest` por defecto, con respaldo `gemini-flash-latest` |
+| **Reuniones** | Resumen, acuerdos y tareas a partir de la transcripción; avances; preguntas sobre un cliente | Dejarlo **privado**: lleva lo que dice el cliente |
+
+**Por qué se separan.** Generar una propuesta o un plan desde cero exige entender el alcance, redactar para el cliente y estimar horas: ahí un modelo fuerte marca la diferencia y se usa pocas veces, así que su costo pesa poco. Los ajustes se hacen muchas veces sobre algo que ya existe («corre una semana», «las reuniones los martes»): la IA solo devuelve el mismo plan con fechas cambiadas, siguiendo reglas fijas (días hábiles, festivos, orden de las fases). Un modelo rápido lo hace igual de bien, más rápido y por una fracción del costo. Lo mismo vale para clasificar los correos de la bandeja, que corre cada 10 minutos.
+
+**Dictado.** En «Ajustar con IA» (al aprobar y en el proyecto), en el ajuste del alcance y en las indicaciones de las solicitudes del correo hay un botón **🎙 Dictar**. Usa el reconocimiento de voz del navegador (Web Speech API), que es gratis y no pasa por Partners. Funciona en Chrome, Edge y Safari, también en iPhone y iPad; lo dictado se agrega al texto.
 
 Cada perfil tiene:
 - **Un modelo principal y uno de respaldo**, de Gemini u OpenRouter. Si el principal falla, se intenta el de respaldo, y si los dos fallan, el error muestra ambos motivos.
 - **Solo proveedores privados** (OpenRouter): envía `provider.data_collection: "deny"`, así que solo responden proveedores que no guardan ni entrenan con los datos. Algunos modelos `:free` no tienen proveedor privado; en ese caso OpenRouter devuelve un error que la pantalla explica.
 
-El valor por defecto de los dos perfiles es `gemini-flash-latest`.
+Valores por defecto: Propuestas y Reuniones con `gemini-flash-latest`, y Ajustes con `~openai/gpt-luna-latest` y respaldo `gemini-flash-latest`. Si ya tenías configurado el perfil de Propuestas, los ajustes pasan al perfil nuevo con su propio modelo: revísalo en *Configuración → IA*.
 
 ## Proveedores
 

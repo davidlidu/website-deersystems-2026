@@ -210,7 +210,7 @@ export const PAYMENTS_PROMPT = `"payments": el plan de pagos que pactó el clien
 async function suggestPayments(project: db.Project) {
   if (!project.pricing.trim()) throw new HttpError(400, 'El proyecto no tiene valores ni forma de pago guardados (pestaña Propuesta y valores).');
   const { data } = await completeJson<{ payments?: unknown }>({
-    profile: 'propuestas',
+    profile: 'ajustes',
     purpose: 'pagos',
     system: 'Eres el asistente financiero de DeerSystems. Responde SOLO con un objeto JSON válido, en español.',
     prompt: `Proyecto "${project.name}". Inicio: ${project.start_date ?? 'sin fecha'}. Entrega estimada: ${project.end_date ?? 'sin fecha'}. Hoy: ${todayBogota()}.

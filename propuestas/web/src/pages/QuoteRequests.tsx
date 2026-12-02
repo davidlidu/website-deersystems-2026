@@ -4,6 +4,7 @@ import { Empty, ErrorBox, Loading, useAction, useToast } from '../ui';
 import type { ProposalRow } from './Proposals';
 import { EstimateBox, type Estimate, type TemplateData } from './ProposalTemplates';
 import { pickFromDrive } from '../picker';
+import { appendDictation, Dictate } from '../Dictate';
 import { SendProposalsDialog, type ReplyTo } from './ProposalSend';
 
 /**
@@ -363,6 +364,13 @@ function CreateProposal({ request, onClose, onDone }: { request: Request; onClos
                 />
               </span>
             </label>
+            <Dictate
+              disabled={busy}
+              onText={(said) => {
+                setNotes((t) => appendDictation(t, said));
+                setEstimate(null);
+              }}
+            />
             {estimate ? (
               <>
                 {estimate.attachments.skipped.length > 0 && (

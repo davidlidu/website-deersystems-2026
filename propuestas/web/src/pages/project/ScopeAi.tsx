@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, formatDate, usd } from '../../lib';
+import { appendDictation, Dictate } from '../../Dictate';
 import { useAction, useToast } from '../../ui';
 
 /**
@@ -236,6 +237,7 @@ export function ScopeAiDialog({ projectId, onDone, onClose }: { projectId: numbe
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) ask();
               }}
             />
+            <Dictate disabled={locked} onText={(said) => setText((t) => appendDictation(t, said))} />
             <label className="scope-check">
               <input type="checkbox" checked={withPlan} disabled={locked} onChange={(e) => setWithPlan(e.target.checked)} />
               <span>

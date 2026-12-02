@@ -446,7 +446,7 @@ export async function adjustPlan(p: { plan: Plan; instruction: string; projectNa
     payments: p.plan.payments,
   };
   const { data, completion } = await completeJson<Record<string, unknown>>({
-    profile: 'propuestas',
+    profile: 'ajustes',
     purpose: 'ajuste del plan',
     system: `Eres el asistente de operaciones de DeerSystems. Ajustas el plan de trabajo de un proyecto según lo que pide el responsable.
 Responde SOLO con un objeto JSON válido, en español, sin comentarios ni texto adicional.`,
