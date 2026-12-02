@@ -9843,3 +9843,11 @@ ul.scope-history__reason {
 .cdoc--client {
   grid-template-columns: minmax(0, 1fr) 190px 190px auto;
 }
+
+.task-reviewer {
+  margin: -4px 0 4px 28px;
+}
+
+.task-reviewer .hint {
+  margin-top: 4px;
+}

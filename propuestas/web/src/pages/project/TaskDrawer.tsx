@@ -38,6 +38,7 @@ interface Form {
   side: Side;
   assigneeId: number | null;
   clientAssignee: string;
+  clientReviewer: string;
   startDate: string;
   dueDate: string;
   isMeeting: boolean;
@@ -52,6 +53,7 @@ const toForm = (t: Partial<Task>, d: TaskDefaults = {}): Form => ({
   side: t.side ?? d.side ?? 'deersystems',
   assigneeId: t.assigneeId ?? null,
   clientAssignee: t.clientAssignee ?? '',
+  clientReviewer: t.clientReviewer ?? '',
   startDate: t.startDate ?? '',
   dueDate: t.dueDate ?? d.dueDate ?? '',
   isMeeting: t.isMeeting ?? false,
@@ -212,6 +214,7 @@ export function TaskDrawer({
       dueDate: form.dueDate || null,
       isMeeting: form.isMeeting,
       clientDelivery: form.side === 'deersystems' && !form.isMeeting && form.clientDelivery,
+      clientReviewer: form.side === 'deersystems' && !form.isMeeting && form.clientDelivery ? form.clientReviewer.trim() : '',
       everyone: !form.isMeeting && form.everyone,
     };
     run(async () => {
@@ -369,6 +372,22 @@ export function TaskDrawer({
                   Entrega al cliente: la revisa y la aprueba o pide ajustes{' '}
                   <small className="hint">(si no, es operativa: la cierra el equipo, sin rondas de ajustes)</small>
                 </span>
+              </label>
+            )}
+            {form.side === 'deersystems' && !form.isMeeting && form.clientDelivery && (
+              <label className="field task-reviewer">
+                <span className="field__label">Revisa por el cliente</span>
+                <span className="input">
+                  <select value={form.clientReviewer} onChange={(e) => set({ clientReviewer: e.target.value })}>
+                    <option value="">El cliente (en general)</option>
+                    {[...new Set([...clientPeople.map((p) => p.name), ...(form.clientReviewer ? [form.clientReviewer] : [])])].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+                <small className="hint">Quien aprueba la entrega o pide ajustes. Le llega el aviso cuando la pases a revisión y la ve en sus pendientes.</small>
               </label>
             )}
             {!form.isMeeting && (

@@ -23,6 +23,7 @@ const FIELD_LABEL: Record<string, string> = {
   side: 'responsable',
   assignee_id: 'responsable',
   client_assignee: 'responsable del cliente',
+  client_reviewer: 'quién revisa por el cliente',
   everyone: 'asignada a todos',
   phase_id: 'fase',
   start_date: 'fecha de inicio',
@@ -68,6 +69,8 @@ function taskFields(body: Record<string, unknown>, projectId: number, current?: 
   if ('clientDelivery' in body) f.client_delivery = body.clientDelivery === true ? 1 : 0;
   // Persona del cliente a cargo (proyectos compartidos); solo en tareas del cliente.
   if ('clientAssignee' in body) f.client_assignee = str(body.clientAssignee, 120).trim();
+  // Entregas al cliente: la persona del cliente que la revisa y la aprueba o pide ajustes.
+  if ('clientReviewer' in body) f.client_reviewer = str(body.clientReviewer, 120).trim();
   // De todos: tú, tu equipo, el cliente y su equipo (p. ej. una entrega en la que todos deben estar pendientes).
   if ('everyone' in body) f.everyone = body.everyone === true ? 1 : 0;
   // Una tarea del cliente no tiene responsable del equipo, y no es una entrega al cliente.
@@ -78,6 +81,9 @@ function taskFields(body: Record<string, unknown>, projectId: number, current?: 
   if (side === 'cliente' || kind === 'reunion') {
     if (current?.client_delivery || f.client_delivery) f.client_delivery = 0;
   }
+  // Sin entrega al cliente no hay quién la revise.
+  const delivery = f.client_delivery !== undefined ? f.client_delivery : current?.client_delivery;
+  if (!delivery && (current?.client_reviewer || f.client_reviewer)) f.client_reviewer = '';
   // Las reuniones ya tienen sus invitados.
   if (kind === 'reunion' && (current?.everyone || f.everyone)) f.everyone = 0;
   // Se compara con lo que ya tiene la tarea: cambiar solo una de las dos fechas también cuenta.
@@ -120,6 +126,10 @@ export async function handleWork(route: string, id: number, req: IncomingMessage
         clientAssignee: f.client_assignee,
         everyone: f.everyone === 1,
       });
+      if (f.client_reviewer) {
+        db.updateTask(task.id, { client_reviewer: f.client_reviewer });
+        task.client_reviewer = f.client_reviewer;
+      }
       log(v, project.id, 'task_created', { title: task.title, side: task.side }, { taskId: task.id });
       const path = taskPath(project.id, task.id);
       if (task.everyone) notifyEveryone(v, project, task.id, task.title, path);

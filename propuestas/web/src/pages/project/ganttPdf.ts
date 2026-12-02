@@ -162,7 +162,7 @@ export async function downloadPlanPdf(
         ? t.clientAssignee
           ? `Cliente · ${t.clientAssignee}`
           : 'Cliente'
-        : t.assigneeName || (lead ? `DeerSystems · ${lead}` : 'DeerSystems');
+        : `${t.assigneeName || (lead ? `DeerSystems · ${lead}` : 'DeerSystems')}${t.clientDelivery && t.clientReviewer ? ` · revisa ${t.clientReviewer}` : ''}`;
 
   /** «DeerSystems» con «Deer» en verde, como en el portal. */
   const wordmark = (x0: number, y0: number, size: number, rest: RGB) => {
