@@ -542,3 +542,33 @@ export async function estimateCost(req: Omit<Request, 'json'>, expectedOutput = 
   const costUsd = price ? (inputTokens * price.input + outputTokens * price.output) / 1e6 : null;
   return { provider: t.provider, model: t.model, inputTokens, outputTokens, files: files.length, costUsd, maxUsd: costUsd === null ? null : costUsd * 1.8 };
 }
+
+// ───────── Dictado: transcribir audio ─────────
+
+/**
+ * Transcribe un audio corto (el dictado de un ajuste) con Gemini, que entiende audio y cuesta fracciones de centavo
+ * por minuto. Usa el modelo de Gemini del perfil «ajustes» si lo tiene, si no el de cualquier perfil, y si no
+ * `gemini-flash-latest`. Necesita la clave de Gemini.
+ */
+export async function transcribe(audio: Buffer, mimeType: string): Promise<{ text: string; model: string; costUsd: number }> {
+  const s = stored();
+  if (!apiKey('gemini', s)) throw new AiError('Para dictar con IA, guarda la clave de Gemini en Configuración → IA.');
+  const gemini = [s.profiles.ajustes, s.profiles.propuestas, s.profiles.reuniones]
+    .flatMap((r) => [r.primary, r.fallback])
+    .find((t): t is Target => !!t && t.provider === 'gemini');
+  const target: Target = gemini ?? { provider: 'gemini', model: 'gemini-flash-latest' };
+  const c = await callTarget(
+    target,
+    {
+      profile: 'ajustes',
+      purpose: 'dictado',
+      system: 'Eres un transcriptor. Escribe exactamente lo que dice la persona en el audio, en español, con puntuación correcta. Devuelve solo el texto transcrito, sin comillas, sin comentarios ni encabezados. Si no se entiende nada, devuelve una cadena vacía.',
+      prompt: 'Transcribe este audio.',
+      files: [{ name: 'dictado.wav', mimeType, data: audio }],
+      maxOutputTokens: 2048,
+    },
+    s,
+    false,
+  );
+  return { text: c.text.trim().replace(/^["«]|["»]$/g, ''), model: c.model, costUsd: c.costUsd };
+}

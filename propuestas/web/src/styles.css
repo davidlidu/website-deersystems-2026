@@ -9948,3 +9948,55 @@ ul.scope-history__reason {
     opacity: 0.55;
   }
 }
+
+.tag--late {
+  border-color: rgba(242, 84, 91, 0.6);
+  color: var(--coral, #f2545b);
+}
+
+.hint--late {
+  color: var(--coral, #f2545b);
+  font-weight: 600;
+}
+
+.formfill__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto 12px;
+}
+
+.formfill__top .formfill__brand {
+  margin: 0;
+}
+
+.formfill__back {
+  color: var(--cian);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.formfill__back:hover {
+  text-decoration: underline;
+}
+
+.cdocs-projhead {
+  margin-top: 22px;
+}
+
+.cdoc--project {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 260px) auto;
+}
+
+.cdoc__proj {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}

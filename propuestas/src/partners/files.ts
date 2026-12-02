@@ -8,7 +8,7 @@ import * as google from '../google.ts';
 import { HttpError, json, MIME, readBody, readJson as readJsonBody, sendFile } from '../http.ts';
 import { unpack } from '../storage.ts';
 import { viewer, type Viewer } from './auth.ts';
-import { actor, isStaff, seesTaskId, visibleProject, visibleTask } from './common.ts';
+import { actor, clientSees, isStaff, seesTaskId, visibleProject, visibleTask } from './common.ts';
 import * as db from './db.ts';
 import { notify } from './notify.ts';
 
@@ -111,6 +111,23 @@ export async function handleFiles(route: string, id: number, req: IncomingMessag
   const staff = isStaff(v);
 
   switch (route) {
+    // Los archivos de todos los proyectos de un cliente (para su pestaña Documentación): tú, todos; el cliente, los
+    // compartidos de los proyectos que ve (y, si solo ve sus tareas, los de esas tareas).
+    case 'GET clients/:id/project-files': {
+      if (v.kind !== 'owner' && !(v.kind === 'client' && v.clientId === id)) throw new HttpError(404, 'El cliente no existe.');
+      const out = [];
+      for (const project of db.listProjects(id)) {
+        if (v.kind === 'client' && !clientSees(v, project)) continue;
+        const seen = new Map<number, boolean>();
+        for (const a of db.listAttachments(project.id, { internal: v.kind === 'owner' })) {
+          if (!seesTaskId(v, a.task_id, project, seen)) continue;
+          out.push({ ...attachmentView(a, v), projectId: project.id, projectName: project.name, downloadUrl: `/api/attachments/${a.id}/download` });
+        }
+      }
+      json(res, 200, out.sort((x, y) => y.createdAt.localeCompare(x.createdAt)));
+      return true;
+    }
+
     case 'GET projects/:id/attachments': {
       const project = visibleProject(id, v);
       const taskId = Number(url.searchParams.get('taskId')) || undefined;
