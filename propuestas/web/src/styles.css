@@ -10175,3 +10175,38 @@ ul.scope-history__reason {
   border: 1px solid var(--hairline);
   border-radius: var(--r-sm);
 }
+
+.send-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.send-people__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.send-people__chip small {
+  opacity: 0.6;
+}
+.send-people__chip.is-on {
+  border-color: var(--verde);
+}
+.send-people__chip button {
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.send-people__chip button.is-on {
+  background: var(--verde);
+  border-color: var(--verde);
+  color: var(--azul);
+}

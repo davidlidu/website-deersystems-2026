@@ -27,6 +27,14 @@ interface Support {
   link?: boolean;
 }
 
+interface ClientPeople {
+  name: string;
+  email: string | null;
+  contact_name: string | null;
+  extraEmails?: { email: string; label: string }[];
+  accounts?: { name: string; email: string }[];
+}
+
 interface ClientDoc {
   id: number;
   name: string;
@@ -86,6 +94,10 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   const [to, setTo] = useState(reply?.to ?? '');
   const [name, setName] = useState(reply?.name ?? '');
   const [cc, setCc] = useState<string[]>(reply?.participants?.map((p) => p.email) ?? []);
+  // Más personas con copia, escritas a mano (además de las del hilo).
+  const [ccText, setCcText] = useState('');
+  const emails = (s: string) => s.split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const allCc = [...new Set([...cc, ...emails(ccText)])];
   const [subject, setSubject] = useState(
     reply ? (/^re:/i.test(reply.subject) ? reply.subject : `Re: ${reply.subject}`) : many ? `${proposals.length} propuestas de DeerSystems para tu empresa` : `Tu propuesta: ${proposals[0].title || proposals[0].slug}`,
   );
@@ -96,6 +108,33 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   // Propuestas ligadas a un cliente: se puede elegir de su documentación.
   const linked = [...new Map(proposals.filter((p) => p.client).map((p) => [p.client!.id, p.client!])).values()];
   const [docsOf, setDocsOf] = useState<{ client: { id: number; name: string }; docs: ClientDoc[] } | null>(null);
+  // Las personas de esos clientes (contacto, otros correos y cuentas del portal), para sumarlas con un clic.
+  const [people, setPeople] = useState<{ name: string; email: string }[]>([]);
+  useEffect(() => {
+    if (!linked.length) return;
+    void Promise.all(linked.map((c) => api<ClientPeople>('GET', `clients/${c.id}`).catch(() => null))).then((list) => {
+      const out = new Map<string, { name: string; email: string }>();
+      for (const c of list) {
+        if (!c) continue;
+        const add = (email: string | null | undefined, name: string) => {
+          const e = email?.trim().toLowerCase();
+          if (e && !out.has(e)) out.set(e, { name, email: e });
+        };
+        add(c.email, c.contact_name || c.name);
+        for (const a of c.accounts ?? []) add(a.email, a.name || c.name);
+        for (const x of c.extraEmails ?? []) add(x.email, x.label || c.name);
+      }
+      setPeople([...out.values()]);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const inTo = (e: string) => emails(to).includes(e);
+  const inCc = (e: string) => allCc.includes(e);
+  const toggleTo = (e: string) => pickTo(inTo(e) ? emails(to).filter((x) => x !== e).join(', ') : [...emails(to), e].join(', '));
+  const toggleCc = (e: string) => {
+    if (cc.includes(e)) setCc(cc.filter((x) => x !== e));
+    setCcText(inCc(e) ? emails(ccText).filter((x) => x !== e).join(', ') : [...emails(ccText), e].join(', '));
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const { busy, run } = useAction();
   const toast = useToast();
@@ -107,7 +146,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
 
   const payload = () => ({
     to,
-    cc,
+    cc: allCc,
     name,
     subject,
     message,
@@ -201,10 +240,10 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                 <small>Para</small>
                 {to || '—'}
               </span>
-              {cc.length > 0 && (
+              {allCc.length > 0 && (
                 <span>
                   <small>CC</small>
-                  {cc.join(', ')}
+                  {allCc.join(', ')}
                 </span>
               )}
               <span>
@@ -265,7 +304,34 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                       </option>
                     ))}
                 </datalist>
+                <small className="hint">Para varias personas, sepáralas con coma.</small>
               </label>
+              <label className="field">
+                <span className="field__label">Con copia (CC)</span>
+                <span className="input">
+                  <input type="text" list="send-proposals-clients" value={ccText} placeholder="gerencia@empresa.com, socio@empresa.com" onChange={(e) => setCcText(e.target.value)} />
+                </span>
+              </label>
+              {people.length > 0 && (
+                <div className="field field--wide">
+                  <span className="field__label">Personas de {linked.map((c) => c.name).join(' y ')}</span>
+                  <div className="send-people">
+                    {people.map((p) => (
+                      <span key={p.email} className={`send-people__chip${inTo(p.email) || inCc(p.email) ? ' is-on' : ''}`} title={p.email}>
+                        <span>
+                          {p.name} <small>{p.email}</small>
+                        </span>
+                        <button type="button" className={inTo(p.email) ? 'is-on' : ''} onClick={() => toggleTo(p.email)}>
+                          Para
+                        </button>
+                        <button type="button" className={inCc(p.email) ? 'is-on' : ''} onClick={() => toggleCc(p.email)}>
+                          CC
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               {!!reply?.participants?.length && (
                 <div className="field field--wide">
                   <span className="field__label">
