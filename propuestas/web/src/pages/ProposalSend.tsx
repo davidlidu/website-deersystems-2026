@@ -11,14 +11,22 @@ interface ClientLite {
   email: string | null;
 }
 
-/** Documento de soporte: del computador (base64) o de Drive (Partners lo descarga al enviar). */
+/**
+ * Documento de soporte: del computador (base64), de Drive (Partners lo descarga al enviar) o un enlace pegado.
+ * Los archivos van adjuntos o, con `link`, publicados en una página y enviados como enlace (p. ej. un reporte en HTML).
+ */
 interface Support {
   name: string;
   size?: number;
   mime?: string;
   data?: string;
   driveId?: string;
+  url?: string;
+  link?: boolean;
 }
+
+/** Un HTML adjunto no se ve bien en el correo: por defecto va como enlace. */
+const isHtml = (name: string) => /\.html?$/i.test(name);
 
 const MAX_SUPPORT = 18 * 1024 * 1024;
 const toBase64 = (f: Blob) =>
@@ -91,7 +99,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
     message,
     requestId: reply?.requestId ?? null,
     items: items.map(({ id, title, note }) => ({ id, title, note })),
-    support: support.map(({ name, mime, data, driveId }) => ({ name, mime, data, driveId })),
+    support: support.map(({ name, mime, data, driveId, url, link }) => ({ name, mime, data, driveId, url, link })),
   });
   const localSize = support.reduce((n, s) => n + (s.size ?? 0), 0);
 
@@ -100,10 +108,10 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
       let next = [...support];
       for (const f of files) {
         if (next.reduce((n, s) => n + (s.size ?? 0), 0) + f.size > MAX_SUPPORT) {
-          toast(`«${f.name}» no cabe: los documentos pueden pesar hasta 18 MB en total. Comparte su enlace de Drive en el mensaje.`, true);
+          toast(`«${f.name}» no cabe: los archivos del computador pueden pesar hasta 18 MB en total. Comparte su enlace con «🔗 Pegar enlace».`, true);
           continue;
         }
-        next = [...next.filter((s) => s.name !== f.name), { name: f.name, size: f.size, mime: f.type || 'application/octet-stream', data: await toBase64(f) }];
+        next = [...next.filter((s) => s.name !== f.name), { name: f.name, size: f.size, mime: f.type || 'application/octet-stream', data: await toBase64(f), link: isHtml(f.name) }];
       }
       setSupport(next.slice(0, 8));
     });
@@ -111,8 +119,16 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   const addFromDrive = () =>
     run(async () => {
       const picked = await pickFromDrive();
-      setSupport([...support, ...picked.filter((p) => !support.some((s) => s.driveId === p.id)).map((p) => ({ name: p.name, driveId: p.id }))].slice(0, 8));
+      setSupport([...support, ...picked.filter((p) => !support.some((s) => s.driveId === p.id)).map((p) => ({ name: p.name, driveId: p.id, link: isHtml(p.name) }))].slice(0, 8));
     });
+
+  const addLink = () => {
+    const url = prompt('Pega el enlace del documento (https://…)')?.trim();
+    if (!url) return;
+    if (!/^https?:\/\/\S+$/i.test(url)) return toast('El enlace debe empezar por https://', true);
+    const name = prompt('¿Cómo se llama? Es el texto del botón en el correo.', 'Ver la investigación')?.trim();
+    setSupport([...support, { name: name || url.replace(/^https?:\/\//, '').slice(0, 80), url }].slice(0, 8));
+  };
   const paused = items.filter((i) => !i.active);
 
   // Al elegir el correo de un cliente conocido, el saludo usa su contacto.
@@ -179,7 +195,24 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                 {subject}
               </span>
             </div>
-            {support.length > 0 && <p className="hint">📎 Adjuntos: {support.map((s) => s.name).join(' · ')}</p>}
+            {support.some((s) => !s.url && !s.link) && (
+              <p className="hint">
+                📎 Adjuntos:{' '}
+                {support
+                  .filter((s) => !s.url && !s.link)
+                  .map((s) => s.name)
+                  .join(' · ')}
+              </p>
+            )}
+            {support.some((s) => !s.url && s.link) && (
+              <p className="hint">
+                🔗 Se publican como enlace al enviar:{' '}
+                {support
+                  .filter((s) => !s.url && s.link)
+                  .map((s) => s.name)
+                  .join(' · ')}
+              </p>
+            )}
             {/* sandbox sin permisos: el HTML del correo no puede ejecutar nada en el portal. */}
             <iframe className="mail-preview" sandbox="" srcDoc={preview} title="Vista previa del correo de propuestas" />
             <div className="actions actions--tight">
@@ -310,14 +343,25 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
             <div className="send-support">
               <span className="field__label">Documentos de soporte (opcional)</span>
               <p className="hint">
-                Una investigación, un caso de éxito, una ficha técnica… lo que respalde la propuesta. Van adjuntos al mismo correo (hasta 18 MB en total); los Documentos,
-                Hojas y Presentaciones de Google se adjuntan en PDF.
+                Una investigación, un caso de éxito, una ficha técnica… lo que respalde la propuesta. Cada archivo va <strong>adjunto</strong> o como{' '}
+                <strong>enlace</strong>: se publica en una página propia (ideal para reportes animados en HTML) y el correo lleva el botón. También puedes pegar un
+                enlace. Los Documentos, Hojas y Presentaciones de Google van en PDF.
               </p>
               {support.length > 0 && (
                 <ul className="send-support__list">
                   {support.map((s) => (
-                    <li key={s.driveId ?? s.name}>
-                      {s.driveId ? '📁' : '📎'} {s.name} <span className="hint">({s.driveId ? 'Drive' : kb(s.size ?? 0)})</span>{' '}
+                    <li key={s.url ?? s.driveId ?? s.name}>
+                      {s.url || (s.link && !s.driveId) ? '🔗' : s.driveId ? '📁' : '📎'} {s.name} <span className="hint">({s.url ? s.url.replace(/^https?:\/\//, '').slice(0, 50) : s.driveId ? 'Drive' : kb(s.size ?? 0)})</span>{' '}
+                      {!s.url && (
+                        <span className="segmented segmented--xs" role="group" aria-label={`Cómo enviar ${s.name}`}>
+                          <button type="button" className={s.link ? '' : 'is-active'} onClick={() => setSupport(support.map((x) => (x === s ? { ...x, link: false } : x)))}>
+                            Adjunto
+                          </button>
+                          <button type="button" className={s.link ? 'is-active' : ''} onClick={() => setSupport(support.map((x) => (x === s ? { ...x, link: true } : x)))}>
+                            Enlace
+                          </button>
+                        </span>
+                      )}{' '}
                       <button type="button" className="linklike" disabled={busy} onClick={() => setSupport(support.filter((x) => x !== s))}>
                         quitar
                       </button>
@@ -342,6 +386,9 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                 </button>
                 <button type="button" className="btn btn--outline btn--xs" disabled={busy || support.length >= 8} onClick={addFromDrive}>
                   📁 Desde Drive
+                </button>
+                <button type="button" className="btn btn--outline btn--xs" disabled={busy || support.length >= 8} onClick={addLink}>
+                  🔗 Pegar enlace
                 </button>
                 {localSize > 0 && <span className="hint">{kb(localSize)} del computador</span>}
               </div>

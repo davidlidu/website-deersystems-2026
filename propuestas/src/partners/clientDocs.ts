@@ -288,6 +288,33 @@ export async function handleClientDocs(route: string, id: number, req: IncomingM
       return true;
     }
 
+    // Ver en el navegador: páginas HTML (reportes animados), PDF e imágenes. El HTML corre en un sandbox sin origen:
+    // sus scripts funcionan, pero no ven la sesión de Partners.
+    case 'GET client-documents/:id/view': {
+      const r = visibleDoc(id, v);
+      const native = google.isGoogleNative(r.mime);
+      const html = /html/i.test(r.mime) || /\.html?$/i.test(r.name);
+      const type = native ? 'application/pdf' : html ? 'text/html; charset=utf-8' : r.mime;
+      if (!/^(application\/pdf|text\/html|image\/(png|jpe?g|gif|webp))/i.test(type)) throw new HttpError(415, 'Este archivo no se puede ver en el navegador: descárgalo.');
+      let d: Response;
+      try {
+        d = native ? await google.exportPdf(r.drive_file_id) : await google.downloadFile(r.drive_file_id);
+      } catch (err) {
+        throw driveError(err);
+      }
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(native ? `${r.name}.pdf` : r.name)}`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Robots-Tag': 'noindex, nofollow',
+        ...(html ? { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-presentation' } : {}),
+      });
+      if (d.body) Readable.fromWeb(d.body as import('node:stream/web').ReadableStream).pipe(res);
+      else res.end();
+      return true;
+    }
+
     case 'GET client-documents/:id/download': {
       const r = visibleDoc(id, v);
       const native = google.isGoogleNative(r.mime);

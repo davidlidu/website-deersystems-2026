@@ -10144,3 +10144,13 @@ ul.scope-history__reason {
   gap: 10px;
   margin-top: 14px;
 }
+
+.segmented--xs {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.segmented--xs button {
+  padding: 2px 8px;
+  font-size: 0.72rem;
+}

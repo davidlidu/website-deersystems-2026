@@ -12,6 +12,10 @@ import { pickFromDrive } from '../picker';
  * DeerSystems marque como visible); no envía correos ni enlaza desde Drive.
  */
 
+/** Se abre en el navegador: páginas HTML, PDF, imágenes y los archivos de Google (en PDF). */
+const viewable = (d: { mime: string; name: string }) =>
+  /^(application\/pdf|text\/html|image\/(png|jpe?g|gif|webp)|application\/vnd\.google-apps\.(document|spreadsheet|presentation))/i.test(d.mime) || /\.(html?|pdf)$/i.test(d.name);
+
 interface Doc {
   id: number;
   projectId: number | null;
@@ -339,6 +343,11 @@ export function ClientDocs({
                 </select>
               </span>
               <span className="actions actions--tight">
+                {viewable(d) && (
+                  <a className="btn btn--outline btn--xs" href={`/api/client-documents/${d.id}/view`} target="_blank" rel="noopener">
+                    Ver
+                  </a>
+                )}
                 <a className="btn btn--outline btn--xs" href={`/api/client-documents/${d.id}/download`}>
                   Descargar
                 </a>

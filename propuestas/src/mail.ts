@@ -453,17 +453,28 @@ export function proposalsOffer(p: {
   name: string;
   message: string;
   items: { title: string; note: string; url: string }[];
-  /** Documentos de soporte que van adjuntos (p. ej. una investigación que respalda la propuesta): solo los nombres. */
-  support?: string[];
+  /** Documentos de soporte (p. ej. una investigación que respalda la propuesta): con url van como enlace; sin url, adjuntos. */
+  support?: { name: string; url?: string }[];
 }): Mail {
   const first = p.name.trim().split(/\s+/)[0] ?? '';
   const many = p.items.length > 1;
   const support = p.support ?? [];
+  const files = support.filter((x) => !x.url);
+  const links = support.filter((x) => x.url);
+  const supportLabel = support.length > 1 ? 'Documentos de soporte' : 'Documento de soporte';
   const supportHtml = support.length
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;border:1px solid ${C.hairline};border-radius:14px;background:${C.canvas}">
-    <tr><td style="padding:18px 22px 12px;font:500 11px/1.4 ${MONO};letter-spacing:.18em;text-transform:uppercase;color:${C.cian}">${support.length > 1 ? 'Documentos de soporte adjuntos' : 'Documento de soporte adjunto'}</td></tr>
-    ${support.map((n) => `<tr><td style="padding:0 22px 10px;font:400 14px/1.5 ${FONT};color:${C.ink}">&#128206; ${esc(n)}</td></tr>`).join('')}
-    <tr><td style="padding:2px 22px 18px;font:400 13px/1.6 ${FONT};color:${C.body}">${support.length > 1 ? 'Los encuentras adjuntos a este correo' : 'Lo encuentras adjunto a este correo'}: ${support.length > 1 ? 'respaldan' : 'respalda'} lo que te proponemos.</td></tr>
+    <tr><td style="padding:18px 22px 12px;font:500 11px/1.4 ${MONO};letter-spacing:.18em;text-transform:uppercase;color:${C.cian}">${supportLabel}</td></tr>
+    ${links
+      .map(
+        (x) => `<tr><td style="padding:0 22px 12px">
+      <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:6px;border:1px solid ${C.verde}">
+        <a href="${esc(x.url!)}" style="display:inline-block;padding:10px 16px;font:600 14px/1.3 ${FONT};color:${C.verde};text-decoration:none">${esc(x.name)} &rarr;</a>
+      </td></tr></table></td></tr>`,
+      )
+      .join('')}
+    ${files.map((x) => `<tr><td style="padding:0 22px 10px;font:400 14px/1.5 ${FONT};color:${C.ink}">&#128206; ${esc(x.name)} <span style="color:${C.mute}">(adjunto)</span></td></tr>`).join('')}
+    <tr><td style="padding:2px 22px 18px;font:400 13px/1.6 ${FONT};color:${C.body}">${support.length > 1 ? 'Respaldan' : 'Respalda'} lo que te proponemos${files.length ? `; ${files.length > 1 ? 'los adjuntos van' : 'el adjunto va'} en este correo` : ''}.</td></tr>
   </table>`
     : '';
   const greeting = first ? `Hola, ${first}:` : 'Hola:';
@@ -553,7 +564,7 @@ export function proposalsOffer(p: {
     '',
     ...paragraphs.flatMap((x) => [x, '']),
     ...p.items.flatMap((it, i) => [`${many ? `Propuesta ${num(i)}: ` : ''}${it.title}`, ...(it.note ? [it.note] : []), `Ver la propuesta: ${it.url}`, '']),
-    ...(support.length ? [`Documentos de soporte adjuntos: ${support.join(', ')}`, ''] : []),
+    ...(support.length ? [`${supportLabel}:`, ...support.map((x) => `- ${x.name}${x.url ? `: ${x.url}` : ' (adjunto)'}`), ''] : []),
     'Por qué DeerSystems',
     ...why.map(([k, v]) => `• ${k}. ${v}`),
     '',
