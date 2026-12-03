@@ -1,0 +1,539 @@
+{
+ "archivo": "Propuesta_Traspaso_de_Activos_PACTIA_47770",
+ "data": {
+  "meta": {
+   "cliente": "PACTIA",
+   "nro": "47770",
+   "tipo": "Traspaso de Activos",
+   "titulo": "Traspaso de activos digitales de PACTIA",
+   "archivo": "Propuesta_Traspaso_de_Activos_PACTIA_47770",
+   "seo": {
+    "titulo": "Traspaso de activos digitales de PACTIA · Propuesta DS-47770",
+    "descripcion": "Traspaso de correo, redes, sitio web, hosting y dominio de PACTIA al nuevo titular, con verificación final de cada activo.",
+    "url": ""
+   },
+   "aprobacion": {
+    "moneda": "COP",
+    "opciones": [],
+    "pagos": [
+     {
+      "concepto": "Anticipo",
+      "cuando": "Al aprobar",
+      "fecha": null,
+      "porcentaje": 50.0,
+      "valores": {
+       "_": 375000
+      }
+     },
+     {
+      "concepto": "Contra entrega",
+      "cuando": "Antes de la entrega final",
+      "fecha": null,
+      "porcentaje": 50.0,
+      "valores": {
+       "_": 375000
+      }
+     }
+    ]
+   }
+  },
+  "slides": [
+   {
+    "role": "portada",
+    "title": "Los activos digitales del proyecto pasan a su nuevo dueño,",
+    "accent": "sin perder el control en el camino.",
+    "lead": "Traspasamos correo, redes, sitio web, hosting y dominio al nuevo titular, y verificamos que cada activo quede bajo su control.",
+    "type": "cover",
+    "menu": "Bienvenida",
+    "slogan": "Sistemas que conectan, soluciones que simplifican.",
+    "ficha": [
+     [
+      "Agencia",
+      "iAgency"
+     ],
+     [
+      "Cliente final",
+      "PACTIA"
+     ],
+     [
+      "Fecha",
+      "8 de octubre de 2026"
+     ],
+     [
+      "Vigencia",
+      "30 días calendario"
+     ],
+     [
+      "Presenta",
+      "David Lidueñas Gil · DeerSystems"
+     ]
+    ],
+    "eyebrow": "Propuesta N.º DS-47770"
+   },
+   {
+    "role": "contexto",
+    "eyebrow": "Contexto y objetivo",
+    "title": "El proyecto se vendió completo y sus activos deben cambiar de dueño.",
+    "left": {
+     "heading": "Lo que entendimos",
+     "items": [
+      "PACTIA vendió el proyecto completo que reflejan estos activos digitales.",
+      "Los activos dejan de ser parte de PACTIA.",
+      "Deben quedar a nombre de la persona o empresa que recibe el proyecto."
+     ]
+    },
+    "right": {
+     "eyebrow": "Cómo lo resolvemos",
+     "paragraphs": [
+      "Recorremos cada activo, coordinamos los accesos con PACTIA e iAgency y los dejamos bajo el control del nuevo titular.",
+      "Cerramos con una verificación final para confirmar que cada cuenta quedó traspasada y que PACTIA ya no la administra."
+     ]
+    },
+    "tags": [
+     "Vía iAgency",
+     "Cliente final: PACTIA"
+    ],
+    "type": "split",
+    "menu": "El reto"
+   },
+   {
+    "role": "alcance",
+    "title": "Traspasamos cada cuenta y plataforma del proyecto.",
+    "cards": [
+     {
+      "title": "Correo y redes",
+      "items": [
+       "Gmail redesgranplaza@gmail.com, con sus datos de recuperación.",
+       "8 cuentas de Instagram granplaza_*.",
+       "Facebook, Google y LinkedIn."
+      ]
+     },
+     {
+      "title": "Sitio y dominio",
+      "items": [
+       "Accesos de administración de WordPress.",
+       "Cuenta de hosting en cPanel.",
+       "Titularidad del dominio y su configuración DNS."
+      ]
+     },
+     {
+      "title": "Coordinación y cierre",
+      "items": [
+       "Coordinación de accesos con PACTIA, iAgency y el nuevo titular.",
+       "Verificación final de cada activo traspasado.",
+       "Confirmación de que PACTIA deja de administrar cada cuenta."
+      ]
+     }
+    ],
+    "tags": [
+     "Correo, redes, web y dominio",
+     "Verificación final"
+    ],
+    "type": "cards",
+    "menu": "Qué incluye",
+    "eyebrow": "Qué incluye",
+    "cols": 3
+   },
+   {
+    "role": "detalle",
+    "eyebrow": "Detalle del servicio",
+    "title": "15 horas para traspasar todos los activos si PACTIA colabora con los accesos.",
+    "columns": [
+     "Actividad",
+     "Fase",
+     "Horas"
+    ],
+    "rows": [
+     [
+      "Coordinación de accesos con PACTIA, iAgency y el nuevo titular",
+      "Arranque",
+      "1"
+     ],
+     [
+      "Gmail redesgranplaza@gmail.com: acceso y datos de recuperación",
+      "Correo y redes",
+      "1,5"
+     ],
+     [
+      "8 cuentas de Instagram granplaza_*, una por una",
+      "Correo y redes",
+      "6"
+     ],
+     [
+      "Facebook, Google y LinkedIn: propiedad y administración",
+      "Correo y redes",
+      "1,5"
+     ],
+     [
+      "WordPress y cPanel: accesos de administración del sitio y del hosting",
+      "Sitio y dominio",
+      "2"
+     ],
+     [
+      "Dominio y DNS: titularidad y configuración",
+      "Sitio y dominio",
+      "1,5"
+     ],
+     [
+      "Verificación final de cada activo y acta de entrega",
+      "Verificación",
+      "1,5"
+     ]
+    ],
+    "total": [
+     "Total horas",
+     "",
+     "15 h"
+    ],
+    "aside": {
+     "eyebrow": "Inversión",
+     "figure": "$750.000",
+     "unit": "COP",
+     "text": "15 horas a $50.000 COP por hora.",
+     "note": {
+      "label": "Ten en cuenta",
+      "warn": true,
+      "text": "Si hay que recuperar cuentas, el tiempo puede aumentar y se cobra a la misma tarifa."
+     }
+    },
+    "tags": [
+     "Tarifa $50.000 COP/h"
+    ],
+    "type": "table",
+    "menu": "En detalle",
+    "numeric": true
+   },
+   {
+    "role": "comparativo",
+    "eyebrow": "Escenarios",
+    "title": "El tiempo depende de si los accesos están disponibles.",
+    "columns": [
+     "Activo",
+     "Si PACTIA colabora",
+     "Si hay que recuperar acceso"
+    ],
+    "rows": [
+     [
+      "Gmail redesgranplaza@gmail.com",
+      "1 a 2 h",
+      "3 a 6 h"
+     ],
+     [
+      "Instagram (8 cuentas granplaza_*)",
+      "6 a 8 h",
+      "10 a 14 h"
+     ],
+     [
+      "Facebook, Google y LinkedIn",
+      "1 a 2 h",
+      "2 a 4 h"
+     ],
+     [
+      "WordPress y cPanel",
+      "2 a 3 h",
+      "3 a 5 h"
+     ],
+     [
+      "Dominio y DNS",
+      "1 a 2 h",
+      "2 a 3 h"
+     ],
+     [
+      "Coordinación y verificación final",
+      "2 a 3 h",
+      "3 a 4 h"
+     ]
+    ],
+    "total": [
+     "Total estimado",
+     "13 a 20 h",
+     "23 a 36 h"
+    ],
+    "callout": {
+     "eyebrow": "Lo que cotizamos",
+     "text": "Cotizamos 15 horas, dentro del escenario en que PACTIA colabora. Si hay que recuperar cuentas, te avisamos antes de usar horas adicionales."
+    },
+    "tags": [
+     "Base: 15 h"
+    ],
+    "type": "table",
+    "menu": "Cara a cara",
+    "wide": true
+   },
+   {
+    "role": "inversion",
+    "eyebrow": "Inversión y forma de pago",
+    "title": "Tu inversión es de $750.000 COP por el traspaso completo.",
+    "plans": [
+     {
+      "name": "Traspaso de activos digitales",
+      "price": "$750.000",
+      "unit": "COP",
+      "items": [
+       "15 horas a $50.000 COP por hora",
+       "Correo, redes, sitio, hosting y dominio traspasados",
+       "Verificación final de cada activo"
+      ]
+     }
+    ],
+    "notes": {
+     "heading": "Ten en cuenta",
+     "items": [
+      "Si hay que recuperar cuentas, el tiempo puede aumentar y las horas adicionales se cobran a $50.000 COP.",
+      "No se asegura la recuperación si se perdió el acceso al correo principal de alguna cuenta.",
+      "Valores en pesos colombianos (COP). Vigencia de 30 días calendario."
+     ]
+    },
+    "tags": [
+     "Pesos colombianos (COP)"
+    ],
+    "type": "pricing",
+    "menu": "Tu inversión",
+    "payment": {
+     "heading": "Cómo se paga",
+     "steps": [
+      {
+       "value": "50%",
+       "label": "Anticipo",
+       "text": "Al aprobar. $375.000 COP."
+      },
+      {
+       "value": "50%",
+       "label": "Contra entrega",
+       "text": "Antes de la entrega final. $375.000 COP."
+      }
+     ]
+    }
+   },
+   {
+    "role": "medios",
+    "type": "methods",
+    "menu": "Dónde pagas",
+    "eyebrow": "Dónde pagas",
+    "title": "Paga desde la app de tu banco, sin complicaciones.",
+    "holder": "David Lidueñas Gil · NIT 1036658641-8",
+    "methods": [
+     {
+      "nombre": "Transferencia Bancolombia",
+      "detalle": "Cuenta de ahorros",
+      "valor": "236-982348-14"
+     },
+     {
+      "nombre": "Nequi",
+      "detalle": "Número celular",
+      "valor": "312 876 5844"
+     },
+     {
+      "nombre": "Llave Bre-B",
+      "detalle": "Desde la app de cualquier banco",
+      "valor": "@deersystems"
+     }
+    ],
+    "qr": true,
+    "qrKey": "@deersystems",
+    "note": "Cada pago se hace por el valor del plan de pagos. Al recibirlo te enviamos la cuenta de cobro y la confirmación."
+   },
+   {
+    "role": "cronograma",
+    "eyebrow": "Cronograma",
+    "title": "El traspaso completo en dos semanas.",
+    "steps": [
+     {
+      "when": "Semana 1",
+      "title": "Arranque",
+      "text": "Aprobación, anticipo y coordinación de accesos con PACTIA, iAgency y el nuevo titular.",
+      "hours": "1"
+     },
+     {
+      "when": "Semana 1",
+      "title": "Correo y redes",
+      "text": "Traspaso de Gmail, las 8 cuentas de Instagram, Facebook, Google y LinkedIn.",
+      "hours": "9"
+     },
+     {
+      "when": "Semana 2",
+      "title": "Sitio y dominio",
+      "text": "Entrega de WordPress y cPanel, y traspaso del dominio y su DNS.",
+      "hours": "3,5"
+     },
+     {
+      "when": "Semana 2",
+      "title": "Verificación",
+      "text": "Revisión de cada activo y acta de entrega al nuevo titular.",
+      "hours": "1,5"
+     }
+    ],
+    "callout": {
+     "eyebrow": "Depende de los accesos",
+     "text": "Los plazos asumen que PACTIA entrega los accesos al arranque. Si hay que recuperar cuentas, el cronograma se ajusta según la respuesta de cada plataforma."
+    },
+    "tags": [
+     "2 semanas"
+    ],
+    "type": "timeline",
+    "menu": "Ruta de trabajo"
+   },
+   {
+    "role": "requisitos",
+    "eyebrow": "Requisitos y exclusiones",
+    "title": "Lo que necesitamos para arrancar y lo que queda por fuera.",
+    "left": {
+     "heading": "Lo que necesitamos",
+     "items": [
+      "Colaboración de PACTIA con los accesos a cada cuenta.",
+      "Acceso al correo principal y a los datos de recuperación de cada cuenta.",
+      "Nombre, correo y teléfono del nuevo titular que recibirá los activos.",
+      "Un contacto de PACTIA disponible para confirmar códigos de verificación."
+     ]
+    },
+    "right": {
+     "heading": "No incluido",
+     "out": true,
+     "items": [
+      "Garantía de recuperar cuentas cuyo correo principal se haya perdido.",
+      "Horas adicionales por recuperación de accesos, que se cobran a $50.000 COP.",
+      "Costos de renovación del dominio o del hosting.",
+      "Cambios de diseño o de contenido en el sitio o en las redes."
+     ]
+    },
+    "type": "twocol",
+    "menu": "Lo que necesitamos"
+   },
+   {
+    "role": "trayectoria",
+    "eyebrow": "Trayectoria",
+    "title": "Más de 10 años desarrollando web y más de 12 sitios en producción.",
+    "stats": [
+     {
+      "figure": "10+",
+      "label": "años desarrollando web"
+     },
+     {
+      "figure": "12+",
+      "label": "sitios en producción para clientes reales"
+     },
+     {
+      "figure": "3",
+      "label": "plataformas: WordPress, Shopify y React"
+     }
+    ],
+    "groups": [
+     {
+      "label": "WordPress",
+      "items": [
+       [
+        "MercadoLibre Experience",
+        "https://mercadolibreexperience.com.co"
+       ],
+       [
+        "Latam Motos",
+        "https://latammotos.com"
+       ],
+       [
+        "Propiedades Nakama",
+        "https://propiedadesnakama.com"
+       ],
+       [
+        "Frotex",
+        "https://frotex.com"
+       ],
+       [
+        "Made Mármol",
+        "https://mademarmol.co"
+       ],
+       [
+        "LendingSpot",
+        "https://lendingspot.net"
+       ]
+      ]
+     },
+     {
+      "label": "Shopify · E-Commerce",
+      "variant": "ai",
+      "items": [
+       [
+        "Licores Medellín",
+        "https://licoresmedellin.com"
+       ],
+       [
+        "Santiago Corazón",
+        "https://santiagocorazon.org"
+       ],
+       [
+        "Tom Lampert",
+        "https://tomlampert.com"
+       ]
+      ]
+     },
+     {
+      "label": "React",
+      "items": [
+       [
+        "Call to Action Plus",
+        "https://calltoactionplus.com"
+       ],
+       [
+        "Hesvor",
+        "https://hesvor.com"
+       ],
+       [
+        "Primo Team",
+        "https://primoteam.com"
+       ]
+      ]
+     }
+    ],
+    "tags": [
+     "Portafolio en deersystems.net"
+    ],
+    "type": "proof",
+    "menu": "Por qué DeerSystems"
+   },
+   {
+    "role": "cierre",
+    "eyebrow": "Siguiente paso",
+    "title": "Aprueba la propuesta y empezamos el traspaso esta semana.",
+    "summary": [
+     [
+      "Inversión",
+      "$750.000 COP"
+     ],
+     [
+      "Alcance",
+      "Todos los activos · 15 horas"
+     ],
+     [
+      "Forma de pago",
+      "50% anticipo · 50% contra entrega"
+     ],
+     [
+      "Horas adicionales",
+      "$50.000 COP por hora"
+     ],
+     [
+      "Medios de pago",
+      "Transferencia Bancolombia, Nequi, llave Bre-B o QR"
+     ]
+    ],
+    "cta": {
+     "label": "Aprobar y agendar el traspaso",
+     "href": "mailto:ceo@deersystems.net?subject=Aprobaci%C3%B3n%20propuesta%20DS-47770"
+    },
+    "type": "closing",
+    "menu": "Empecemos",
+    "bg": "soft",
+    "contact": {
+     "name": "David Lidueñas Gil",
+     "role": "CEO",
+     "email": "ceo@deersystems.net",
+     "web": "deersystems.net",
+     "legal": "NIT 1036658641-8 · Persona natural"
+    },
+    "secondary": {
+     "label": "Ver portafolio",
+     "href": "https://deersystems.net/"
+    }
+   }
+  ]
+ }
+}
