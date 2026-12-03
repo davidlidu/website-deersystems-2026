@@ -46,9 +46,9 @@ export function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
         return;
       }
       const me = await api<Me>('GET', 'me');
-      // Venía de abrir una página HTML de una entrega: la sirve el servidor, no la app.
+      // Venía de abrir una página HTML de una entrega o un documento: los sirve el servidor, no la app.
       const next = new URLSearchParams(location.search).get('next') ?? '';
-      if (/^\/paginas\/[\w-]+\/?$/.test(next)) return void location.assign(next);
+      if (/^\/paginas\/[\w-]+\/?$/.test(next) || /^\/api\/client-documents\/\d+\/(view|download)$/.test(next)) return void location.assign(next);
       onLogin(me);
       navigate('/', true);
     });

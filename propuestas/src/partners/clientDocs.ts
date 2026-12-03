@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { extname } from 'node:path';
 import { Readable } from 'node:stream';
+import { PARTNERS_URL } from '../config.ts';
 import { db as sqlite } from '../db.ts';
 import * as google from '../google.ts';
 import { HttpError, json, MIME, readBody, readJson } from '../http.ts';
@@ -48,6 +50,8 @@ for (const [col, def] of [
   ['visibility', "TEXT NOT NULL DEFAULT 'internal'"],
   ['author_kind', "TEXT NOT NULL DEFAULT 'owner'"],
   ['author_account', 'INTEGER'],
+  // Enlace público (/d/{token}): quien lo tenga ve el documento sin iniciar sesión. null = sin enlace.
+  ['share_token', 'TEXT'],
 ] as const) {
   if (!(sqlite.prepare('PRAGMA table_info(client_documents)').all() as { name: string }[]).some((c) => c.name === col)) {
     sqlite.exec(`ALTER TABLE client_documents ADD COLUMN ${col} ${def}`);
@@ -72,6 +76,7 @@ interface Row {
   visibility: 'internal' | 'shared';
   author_kind: 'owner' | 'client';
   author_account: number | null;
+  share_token: string | null;
 }
 
 const MAX_FILE = 50 * 1024 * 1024;
@@ -127,6 +132,8 @@ function view(r: Row, v: Viewer) {
     visibility: r.visibility,
     byClient: r.author_kind === 'client',
     canEdit: isOwner(v) || mine(v, r),
+    // Solo tú ves (y creas o quitas) el enlace público.
+    publicUrl: isOwner(v) && r.share_token ? publicDocUrl(r.share_token) : null,
   };
 }
 
@@ -154,6 +161,78 @@ async function content(r: Row): Promise<{ name: string; mime: string; data: Buff
   const res = native ? await google.exportPdf(r.drive_file_id) : await google.downloadFile(r.drive_file_id);
   if (!res.ok) throw new google.GoogleError(`Drive ${res.status}: no se pudo leer «${r.name}».`);
   return { name: native ? `${r.name}.pdf` : r.name, mime: native ? 'application/pdf' : r.mime, data: Buffer.from(await res.arrayBuffer()) };
+}
+
+export const publicDocUrl = (token: string) => `${PARTNERS_URL}/d/${token}`;
+
+const VIEWABLE = /^(application\/pdf|text\/html|image\/(png|jpe?g|gif|webp))/i;
+
+/** El tipo con que se muestra en el navegador, o null si solo se puede descargar. */
+function viewType(r: Row): string | null {
+  const native = google.isGoogleNative(r.mime);
+  const html = /html/i.test(r.mime) || /\.html?$/i.test(r.name);
+  const type = native ? 'application/pdf' : html ? 'text/html; charset=utf-8' : r.mime;
+  return VIEWABLE.test(type) ? type : null;
+}
+
+async function fetchContent(r: Row): Promise<Response> {
+  try {
+    return google.isGoogleNative(r.mime) ? await google.exportPdf(r.drive_file_id) : await google.downloadFile(r.drive_file_id);
+  } catch (err) {
+    throw driveError(err);
+  }
+}
+
+function pipe(d: Response, res: ServerResponse): void {
+  if (d.body) Readable.fromWeb(d.body as import('node:stream/web').ReadableStream).pipe(res);
+  else res.end();
+}
+
+/** En el navegador. El HTML corre en un sandbox sin origen: sus scripts funcionan, pero no ven la sesión de Partners. */
+async function serveView(r: Row, res: ServerResponse): Promise<void> {
+  const type = viewType(r);
+  if (!type) throw new HttpError(415, 'Este archivo no se puede ver en el navegador: descárgalo.');
+  const d = await fetchContent(r);
+  const html = type.startsWith('text/html');
+  res.writeHead(200, {
+    'Content-Type': type,
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(google.isGoogleNative(r.mime) ? `${r.name}.pdf` : r.name)}`,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow, noarchive',
+    'Referrer-Policy': 'no-referrer',
+    ...(html ? { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-presentation' } : {}),
+  });
+  pipe(d, res);
+}
+
+async function serveDownload(r: Row, res: ServerResponse): Promise<void> {
+  const d = await fetchContent(r);
+  const name = google.isGoogleNative(r.mime) ? `${r.name}.pdf` : r.name;
+  res.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow, noarchive',
+    'Referrer-Policy': 'no-referrer',
+  });
+  pipe(d, res);
+}
+
+/**
+ * /d/{token}: el documento con su enlace público, sin iniciar sesión (el enlace es la llave). Se abre en el navegador
+ * si se puede (PDF, HTML, imágenes, archivos de Google en PDF); si no, o con ?descargar, se descarga.
+ */
+export async function handlePublicDoc(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Método no permitido.');
+  const token = url.pathname.slice('/d/'.length).replace(/\/+$/, '');
+  const r = /^[\w-]{20,}$/.test(token)
+    ? (sqlite.prepare('SELECT * FROM client_documents WHERE share_token = ?').get(token) as unknown as Row | undefined)
+    : undefined;
+  if (!r) throw new HttpError(404, 'El documento no existe o el enlace ya no está activo.');
+  if (url.searchParams.has('descargar') || !viewType(r)) return serveDownload(r, res);
+  return serveView(r, res);
 }
 
 export async function handleClientDocs(route: string, id: number, req: IncomingMessage, res: ServerResponse, v: Viewer, url: URL): Promise<boolean> {
@@ -288,51 +367,28 @@ export async function handleClientDocs(route: string, id: number, req: IncomingM
       return true;
     }
 
-    // Ver en el navegador: páginas HTML (reportes animados), PDF e imágenes. El HTML corre en un sandbox sin origen:
-    // sus scripts funcionan, pero no ven la sesión de Partners.
-    case 'GET client-documents/:id/view': {
+    // Ver en el navegador: páginas HTML (reportes animados), PDF e imágenes.
+    case 'GET client-documents/:id/view':
+      await serveView(visibleDoc(id, v), res);
+      return true;
+
+    case 'GET client-documents/:id/download':
+      await serveDownload(visibleDoc(id, v), res);
+      return true;
+
+    // Enlace público: crearlo (o devolver el que ya hay) y quitarlo. Quitarlo deja sin efecto el enlace enviado.
+    case 'POST client-documents/:id/share': {
+      requireOwner(v);
       const r = visibleDoc(id, v);
-      const native = google.isGoogleNative(r.mime);
-      const html = /html/i.test(r.mime) || /\.html?$/i.test(r.name);
-      const type = native ? 'application/pdf' : html ? 'text/html; charset=utf-8' : r.mime;
-      if (!/^(application\/pdf|text\/html|image\/(png|jpe?g|gif|webp))/i.test(type)) throw new HttpError(415, 'Este archivo no se puede ver en el navegador: descárgalo.');
-      let d: Response;
-      try {
-        d = native ? await google.exportPdf(r.drive_file_id) : await google.downloadFile(r.drive_file_id);
-      } catch (err) {
-        throw driveError(err);
-      }
-      res.writeHead(200, {
-        'Content-Type': type,
-        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(native ? `${r.name}.pdf` : r.name)}`,
-        'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff',
-        'X-Robots-Tag': 'noindex, nofollow',
-        ...(html ? { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-presentation' } : {}),
-      });
-      if (d.body) Readable.fromWeb(d.body as import('node:stream/web').ReadableStream).pipe(res);
-      else res.end();
+      if (!r.share_token) sqlite.prepare('UPDATE client_documents SET share_token = ? WHERE id = ?').run(randomBytes(24).toString('base64url'), r.id);
+      json(res, 200, view(get(r.id)!, v));
       return true;
     }
-
-    case 'GET client-documents/:id/download': {
+    case 'DELETE client-documents/:id/share': {
+      requireOwner(v);
       const r = visibleDoc(id, v);
-      const native = google.isGoogleNative(r.mime);
-      let d: Response;
-      try {
-        d = native ? await google.exportPdf(r.drive_file_id) : await google.downloadFile(r.drive_file_id);
-      } catch (err) {
-        throw driveError(err);
-      }
-      const name = native ? `${r.name}.pdf` : r.name;
-      res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
-        'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff',
-      });
-      if (d.body) Readable.fromWeb(d.body as import('node:stream/web').ReadableStream).pipe(res);
-      else res.end();
+      sqlite.prepare('UPDATE client_documents SET share_token = NULL WHERE id = ?').run(r.id);
+      json(res, 200, view(get(r.id)!, v));
       return true;
     }
 

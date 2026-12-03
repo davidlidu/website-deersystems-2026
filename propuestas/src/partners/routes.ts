@@ -46,7 +46,7 @@ import { handlePush } from './push.ts';
 import { handleForms, handlePublicForms } from './forms.ts';
 import { handleAsk } from './ask.ts';
 import { handleInbox } from './inbox.ts';
-import { handleClientDocs } from './clientDocs.ts';
+import { handleClientDocs, handlePublicDoc } from './clientDocs.ts';
 import { handleClosing } from './closing.ts';
 import { handleBilling } from './billing.ts';
 import { handleScheduled } from './scheduled.ts';
@@ -1497,6 +1497,13 @@ export async function handlePartners(req: IncomingMessage, res: ServerResponse, 
   if (await handleMcpHttp(req, res, url)) return;
   // Formularios que el cliente llena con su enlace, sin iniciar sesión (el enlace es la llave).
   if (path.startsWith('/api/public/forms/')) return handlePublicForms(req, res, url, PARTNERS_ORIGIN);
+  // Documentos de la documentación del cliente con enlace público: sin iniciar sesión (el enlace es la llave).
+  if (path.startsWith('/d/')) return handlePublicDoc(req, res, url);
+  // Abrir o descargar un documento sin sesión (un enlace copiado del portal): a entrar, y de vuelta al documento.
+  if (req.method === 'GET' && /^\/api\/client-documents\/\d+\/(view|download)$/.test(path) && !viewer(req)) {
+    res.writeHead(302, { Location: `/login?next=${encodeURIComponent(path)}` });
+    return void res.end();
+  }
   if (path.startsWith('/api/')) return handleApi(req, res, url);
   if (path.startsWith('/historial/')) return handleHistory(req, res, url);
   if (path.startsWith('/paginas/')) return handlePage(req, res, url);

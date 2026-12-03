@@ -28,6 +28,13 @@ Marca uno o varios documentos y usa **✉ Enviar por correo**, o el botón **Env
 - Los documentos van como adjuntos, hasta 18 MB en total.
 - Los Documentos, Hojas y Presentaciones de Google se envían en PDF.
 
+## Enlace público (sin iniciar sesión)
+
+En cada documento, **🔗 Enlace público** crea un enlace `https://partners.deersystems.net/d/{token}` y lo copia. Quien lo tenga ve el documento (PDF, HTML, imágenes y archivos de Google en PDF) o lo descarga, sin cuenta ni sesión. Con `?descargar` siempre se descarga.
+
+- **🔗 Copiar enlace** vuelve a copiar el que ya existe; **✕** lo quita y el enlace enviado deja de funcionar.
+- Los enlaces del portal (`/api/client-documents/:id/view`) siguen pidiendo sesión: si alguien los abre sin haber entrado, va al login y de vuelta al documento.
+
 ## Quitar
 
 - Lo que subiste va a la papelera de Drive y se puede recuperar por 30 días.
@@ -43,8 +50,10 @@ Marca uno o varios documentos y usa **✉ Enviar por correo**, o el botón **Env
 | `PATCH /api/client-documents/:id` | `{category, projectId, name, note, visibility}` (el cliente: solo lo suyo, sin `visibility`) |
 | `DELETE /api/client-documents/:id` | Quitar |
 | `GET /api/client-documents/:id/download` | Descargar |
+| `POST /api/client-documents/:id/share` · `DELETE …/share` | Crear (o devolver) y quitar el enlace público |
+| `GET /d/{token}` | Documento con enlace público, sin sesión (`?descargar` para descargar) |
 | `POST /api/client-documents/send` | Enviar (`{ids, to, cc, subject, message}`) |
 
-Enlazar desde Drive y enviar por correo son solo del administrador.
+Enlazar desde Drive, enviar por correo y el enlace público son solo del administrador.
 
-Datos: tabla `client_documents` (`visibility` internal/shared, `author_kind` owner/client) (en `src/partners/clientDocs.ts`). Categorías: `contrato`, `rut`, `legal`, `presentacion`, `propuesta`, `factura`, `tecnico`, `otro`.
+Datos: tabla `client_documents` (`visibility` internal/shared, `author_kind` owner/client, `share_token` del enlace público) (en `src/partners/clientDocs.ts`). Categorías: `contrato`, `rut`, `legal`, `presentacion`, `propuesta`, `factura`, `tecnico`, `otro`.
