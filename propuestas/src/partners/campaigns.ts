@@ -73,6 +73,10 @@ sqlite.exec(`
 if (!(sqlite.prepare('PRAGMA table_info(mail_campaigns)').all() as { name: string }[]).some((c) => c.name === 'client_id')) {
   sqlite.exec('ALTER TABLE mail_campaigns ADD COLUMN client_id INTEGER');
 }
+// Los nombres de los adjuntos que llevó el envío (para verlo después en «Ver el correo»).
+if (!(sqlite.prepare('PRAGMA table_info(mail_campaigns)').all() as { name: string }[]).some((c) => c.name === 'attachments')) {
+  sqlite.exec("ALTER TABLE mail_campaigns ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'");
+}
 
 /** Variables que Partners llena solo (no son columnas de la tabla de destinatarios). */
 const AUTO_VARS = ['nombre', 'nombre_completo', 'empresa', 'correo', 'usuario', 'portal', 'enlace_acceso'];
@@ -350,6 +354,7 @@ interface CampaignRow {
   created_at: string;
   finished_at: string | null;
   client_id: number | null;
+  attachments: string;
 }
 const getCampaign = (id: number) => sqlite.prepare('SELECT * FROM mail_campaigns WHERE id = ?').get(id) as unknown as CampaignRow | undefined;
 const campaignView = (c: CampaignRow, full = false) => {
@@ -365,7 +370,7 @@ const campaignView = (c: CampaignRow, full = false) => {
     createdAt: c.created_at,
     finishedAt: c.finished_at,
     clientId: c.client_id,
-    ...(full ? { draft: cleanDraft(parse(c.draft, {})), recipients, results } : {}),
+    ...(full ? { draft: cleanDraft(parse(c.draft, {})), recipients, results, attachments: parse<string[]>(c.attachments, []) } : {}),
   };
 };
 
@@ -464,8 +469,8 @@ export async function handleCampaigns(route: string, id: number, req: IncomingMe
       const list = cleanRecipients(body.recipients, d.fields);
       if (!list.length) throw new HttpError(400, 'Agrega al menos un destinatario con un correo válido.');
       const { lastInsertRowid } = sqlite
-        .prepare('INSERT INTO mail_campaigns (subject, draft, recipients, created_by, created_at, client_id) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(d.subject, JSON.stringify(d), JSON.stringify(list), v.email, now(), clientId);
+        .prepare('INSERT INTO mail_campaigns (subject, draft, recipients, created_by, created_at, client_id, attachments) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(d.subject, JSON.stringify(d), JSON.stringify(list), v.email, now(), clientId, JSON.stringify(attachments.map((a) => a.name)));
       const cid = Number(lastInsertRowid);
       void run(cid, d, list, attachments).catch((err) => {
         console.error('Envío de correos:', err);
