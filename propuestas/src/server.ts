@@ -15,6 +15,7 @@ import { startInboxScanner } from './partners/inbox.ts';
 import { startFormFilesToDrive } from './partners/forms.ts';
 import { flushAll } from './partners/notify.ts';
 import { approveScript, handleApprovalPage } from './partners/approvals.ts';
+import { handleAnnex } from './partners/proposalMail.ts';
 import { handlePartners } from './partners/routes.ts';
 import { ensureIndexes } from './partners/indexes.ts';
 import * as proposals from './proposals.ts';
@@ -224,6 +225,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (path.startsWith('/auth/')) return handleAuth(req, res, url);
   if (path.startsWith('/admin/api/')) return handleApi(req, res, url);
   if (path === '/admin' || path.startsWith('/admin/')) return handleAdminPage(req, res, url);
+  // Documentos de soporte de las propuestas publicados como enlace.
+  if (await handleAnnex(req, res, url)) return;
   return handleProposal(req, res, url);
 }
 
