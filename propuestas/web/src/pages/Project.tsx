@@ -391,6 +391,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
           </div>
         </div>
         {me.role === 'owner' && <ProjectClosing projectId={p.id} clientId={p.clientId} percent={p.progress.percent} onChanged={reload} />}
+        {me.role === 'owner' && p.nexobot && <NexoBotBanner projectId={p.id} nexo={p.nexobot} onChanged={reload} />}
         {me.role === 'client' && toReview.length > 0 && (
           <div className="review-banner" data-tour="review-banner">
             <span>
@@ -719,6 +720,48 @@ function RoundsField({ project, onSaved }: { project: ProjectDetail; onSaved: ()
       {value !== saved && (
         <button className="btn btn--outline btn--sm" disabled={busy} onClick={save}>
           Guardar
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Nexo Bot: el cliente final de la agencia. En implementación no se cobra; «Salida en vivo» activa su mensualidad. */
+function NexoBotBanner({ projectId, nexo, onChanged }: { projectId: number; nexo: NonNullable<ProjectDetail['nexobot']>; onChanged: () => void }) {
+  const { busy, run } = useAction();
+  const toast = useToast();
+  const live = () =>
+    run(async () => {
+      if (!confirm(`¿${nexo.endClient || 'El cliente'} ya salió en vivo? Desde hoy Nexo Bot lo suma al cobro mensual de la agencia (plan ${nexo.planName}).`)) return;
+      await api('POST', `projects/${projectId}/nexobot/live`);
+      toast(`${nexo.endClient || 'El cliente'} está en vivo: ya entra al cobro mensual de la agencia.`);
+      onChanged();
+    });
+  const create = () =>
+    run(async () => {
+      await api('POST', `projects/${projectId}/nexobot`);
+      toast('Cliente creado en Nexo Bot, en implementación.');
+      onChanged();
+    });
+  return (
+    <div className={`callout${nexo.error ? ' callout--warn' : ''}`}>
+      <span>
+        <strong>Nexo Bot · {nexo.endClient || 'cliente final'}</strong> · plan {nexo.planName} ·{' '}
+        {nexo.liveAt
+          ? `en vivo desde el ${new Date(nexo.liveAt).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' })}: se cobra en la cuenta mensual de la agencia.`
+          : nexo.clientId
+            ? 'en implementación: aún no se cobra. Al completar la tarea de salida en vivo (o con el botón) empieza la mensualidad.'
+            : 'todavía no está creado en la cuenta de la agencia.'}
+        {nexo.error && <> {nexo.error}</>}
+      </span>{' '}
+      {!nexo.liveAt && !nexo.clientId && (
+        <button type="button" className="btn btn--outline btn--xs" disabled={busy} onClick={create}>
+          Crear en Nexo Bot
+        </button>
+      )}
+      {!nexo.liveAt && (
+        <button type="button" className="btn btn--primary btn--xs" disabled={busy} onClick={live}>
+          Salida en vivo
         </button>
       )}
     </div>

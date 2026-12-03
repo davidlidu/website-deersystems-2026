@@ -70,6 +70,34 @@ export interface TemplateData {
   validityDays: number;
   /** Plazo de implementación, p. ej. «Máximo 1 mes desde la aprobación». */
   timeline?: string;
+  /** Nexo Bot para agencias: al aprobar, se crea el cliente final en la agencia con este plan. */
+  nexobotPlan?: NexoPlan;
+}
+
+type NexoPlan = 'starter' | 'premium' | 'advance';
+/** Planes de Nexo Bot (precio de lista y topes, como en pricing.ts de Nexo Bot). */
+const NEXO_PLANS: Record<NexoPlan, { label: string; price: number; summary: string }> = {
+  starter: { label: 'Starter', price: 590_000, summary: 'Hasta 800 conversaciones al mes, 2 canales y 2 integraciones' },
+  premium: { label: 'Premium', price: 1_150_000, summary: 'Hasta 1.800 conversaciones al mes, 3 canales y 4 integraciones' },
+  advance: { label: 'Advance', price: 1_490_000, summary: 'Hasta 3.000 conversaciones al mes, 6 canales y 6 integraciones' },
+};
+/** Precio de agencia por defecto: nivel Partner (30% sobre la lista), redondeado a miles. */
+const agencyPrice = (p: NexoPlan) => Math.round((NEXO_PLANS[p].price * 0.7) / 1000) * 1000;
+
+/** La mensualidad del plan en la propuesta: el primer ítem mensual toma el plan y el precio de agencia elegidos. */
+function withNexoPlan(d: TemplateData, plan: NexoPlan, monthly: number): TemplateData {
+  let done = false;
+  const items = d.items.map((it) => {
+    if (done || it.billing !== 'mensual' || it.optional) return it;
+    done = true;
+    return {
+      ...it,
+      name: `Plan ${NEXO_PLANS[plan].label} de Nexo Bot (precio de agencia)`,
+      description: `${NEXO_PLANS[plan].summary}. Se cobra desde la salida en vivo, en la cuenta mensual de la agencia.`,
+      price: monthly,
+    };
+  });
+  return { ...d, nexobotPlan: plan, items };
 }
 
 interface Template {
@@ -86,6 +114,8 @@ interface Template {
 interface ClientOption {
   id: number;
   name: string;
+  /** Agencia de Nexo Bot ligada a este cliente. */
+  nexobot_agency_id?: string | null;
 }
 
 const BILLING: Record<Billing, string> = { unico: 'Pago único', mensual: 'Mensual', anual: 'Anual', hora: 'Por hora' };
@@ -417,6 +447,18 @@ function TemplateEditor({
         <Field label="Cliente final (si es una agencia)">
           <input value={d.endClient} maxLength={160} onChange={(e) => set({ endClient: e.target.value })} placeholder="Grupo Oral Flex" />
         </Field>
+        {category === 'agencia' && (
+          <Field label="Activa un plan de Nexo Bot al aprobar">
+            <select value={d.nexobotPlan ?? ''} onChange={(e) => set({ nexobotPlan: (e.target.value || undefined) as NexoPlan | undefined })}>
+              <option value="">No (propuesta normal)</option>
+              {(Object.keys(NEXO_PLANS) as NexoPlan[]).map((p) => (
+                <option key={p} value={p}>
+                  Sí · plan {NEXO_PLANS[p].label} por defecto
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <label className="field field--wide">
           <span className="field__label">Introducción</span>
           <textarea rows={3} maxLength={3000} value={d.intro} onChange={(e) => set({ intro: e.target.value })} placeholder="Qué se propone y para qué." />
@@ -799,11 +841,27 @@ function PublishDialog({
     if (c) setClientId((v) => v || String(c.id));
   }, [clients.data, request]);
   const [slug, setSlug] = useState('');
+  // Nexo Bot: el plan del cliente final y la mensualidad de agencia que se le muestra a la agencia.
+  const nexo = template.data.nexobotPlan;
+  const [plan, setPlan] = useState<NexoPlan>(nexo ?? 'starter');
+  const templateMonthly = template.data.items.find((i) => i.billing === 'mensual' && !i.optional)?.price;
+  const [monthly, setMonthly] = useState(String(nexo && templateMonthly ? templateMonthly : agencyPrice(nexo ?? 'starter')));
   const [done, setDone] = useState<ProposalRow | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const { busy, run } = useAction();
   const toast = useToast();
-  const data = { ...template.data, agency, endClient };
+  const base = { ...template.data, agency, endClient };
+  const data = nexo ? withNexoPlan(base, plan, Math.max(0, Math.round(Number(monthly) || 0))) : base;
+  const chosenClient = clients.data?.find((x) => String(x.id) === clientId);
+  const nexoProblem = !nexo
+    ? ''
+    : !endClient.trim()
+      ? 'Escribe el cliente final: con ese nombre se crea en Nexo Bot.'
+      : !clientId
+        ? 'Asigna la agencia (el cliente): al aprobar, el cliente final se crea en su cuenta de Nexo Bot.'
+        : !chosenClient?.nexobot_agency_id
+          ? `${chosenClient?.name ?? 'Este cliente'} aún no está ligado a su agencia en Nexo Bot: lígalo en Clientes → ${chosenClient?.name ?? 'el cliente'} antes de que apruebe.`
+          : '';
   const host = location.host.replace(/^partners\./, 'propuestas.');
 
   if (done) {
@@ -857,9 +915,32 @@ function PublishDialog({
         <Field label="Preparada para">
           <input value={agency} maxLength={160} onChange={(e) => setAgency(e.target.value)} placeholder="Cliente o agencia" />
         </Field>
-        <Field label="Cliente final">
+        <Field label={nexo ? 'Cliente final (se crea en Nexo Bot)' : 'Cliente final'}>
           <input value={endClient} maxLength={160} onChange={(e) => setEndClient(e.target.value)} />
         </Field>
+        {nexo && (
+          <>
+            <Field label="Plan de Nexo Bot">
+              <select
+                value={plan}
+                onChange={(e) => {
+                  const p = e.target.value as NexoPlan;
+                  setPlan(p);
+                  setMonthly(String(agencyPrice(p)));
+                }}
+              >
+                {(Object.keys(NEXO_PLANS) as NexoPlan[]).map((p) => (
+                  <option key={p} value={p}>
+                    {NEXO_PLANS[p].label} · lista ${NEXO_PLANS[p].price.toLocaleString('es-CO')} / mes
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Mensualidad para la agencia (COP)">
+              <input inputMode="numeric" value={monthly} onChange={(e) => setMonthly(e.target.value.replace(/\D/g, ''))} />
+            </Field>
+          </>
+        )}
         <label className="field field--wide">
           <span className="field__label">URL de la propuesta</span>
           <span className="input">
@@ -868,7 +949,16 @@ function PublishDialog({
           </span>
         </label>
       </div>
-      <p className="hint">Se publica con los valores de la plantilla. Para cambiar ítems o precios solo para este cliente, duplica la plantilla y edítala.</p>
+      {nexo ? (
+        <p className="hint">
+          Cuando la agencia apruebe, {endClient.trim() || 'el cliente final'} se crea en su cuenta de Nexo Bot con el plan {NEXO_PLANS[plan].label}, en implementación: la
+          mensualidad empieza a correr en la salida en vivo del proyecto. La mensualidad sugerida es el precio de agencia Partner (30% menos que la lista); ajústala si la agencia
+          tiene otras condiciones.
+        </p>
+      ) : (
+        <p className="hint">Se publica con los valores de la plantilla. Para cambiar ítems o precios solo para este cliente, duplica la plantilla y edítala.</p>
+      )}
+      {nexoProblem && <p className="callout callout--warn">{nexoProblem}</p>}
       <div className="actions actions--tight">
         <button
           className="btn btn--primary btn--sm"

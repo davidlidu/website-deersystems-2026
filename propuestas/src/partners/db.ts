@@ -567,6 +567,18 @@ export function createTask(t: {
   return getTask(Number(lastInsertRowid))!;
 }
 
+/** Se llaman cuando una tarea queda completada (p. ej. la salida en vivo de Nexo Bot). Nunca deben lanzar. */
+export const taskCompletedHooks: ((taskId: number) => void)[] = [];
+const taskCompleted = (id: number) => {
+  for (const h of taskCompletedHooks) {
+    try {
+      h(id);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+};
+
 export function setTaskStatus(id: number, status: TaskStatus): void {
   // Si deja de estar completada, deja de estar aprobada.
   db.prepare(
@@ -576,6 +588,7 @@ export function setTaskStatus(id: number, status: TaskStatus): void {
        approved_by = CASE WHEN ? = 'completada' THEN approved_by ELSE NULL END
      WHERE id = ?`,
   ).run(status, now(), status, now(), status, status, id);
+  if (status === 'completada') taskCompleted(id);
 }
 
 // ───────── Entregas y ajustes ─────────
@@ -598,6 +611,7 @@ export function approveTask(id: number, by: string): void {
   db.prepare(
     `UPDATE tasks SET status = 'completada', completed_at = COALESCE(completed_at, ?), approved_at = ?, approved_by = ?, updated_at = ? WHERE id = ?`,
   ).run(t, t, by.slice(0, 200), t, id);
+  taskCompleted(id);
 }
 
 /** Se piden ajustes: suma una ronda y la entrega vuelve a En progreso. */

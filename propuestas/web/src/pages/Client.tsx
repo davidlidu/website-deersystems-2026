@@ -497,9 +497,70 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
       {owner && c.account && <ClientPeople clientId={c.id} accounts={c.accounts} projects={c.projects} onChange={reload} />}
       {owner && <ClientStatement clientId={c.id} />}
       {owner && <BillingData key={c.id} c={c} onSaved={reload} />}
+      {owner && <NexoAgency clientId={c.id} clientName={c.name} />}
         </>
       )}
     </>
+  );
+}
+
+/**
+ * Si el cliente es una agencia de Nexo Bot: con qué agencia de app.nxobot.com se liga. Así, cuando apruebe una propuesta
+ * de Nexo Bot, su cliente final se crea en esa cuenta (en implementación) y se cobra desde la salida en vivo.
+ */
+function NexoAgency({ clientId, clientName }: { clientId: number; clientName: string }) {
+  const current = useApi<{ agencyId: string | null; agencyName: string | null; configured: boolean }>(`clients/${clientId}/nexobot`);
+  const [list, setList] = useState<{ id: string; name: string; tier: string; status: string }[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const { busy, run } = useAction();
+  const toast = useToast();
+  if (!current.data) return null;
+  const { agencyId, configured } = current.data;
+  const linkedName = list?.find((a) => a.id === agencyId)?.name ?? current.data.agencyName;
+  const load = () =>
+    run(async () => {
+      const r = await api<{ configured: boolean; agencies: { id: string; name: string; tier: string; status: string }[] }>('GET', 'nexobot/agencies');
+      setList(r.agencies);
+      setOpen(true);
+    });
+  const save = (id: string) =>
+    run(async () => {
+      await api('PUT', `clients/${clientId}/nexobot`, { agencyId: id || null });
+      toast(id ? `${clientName} quedó ligado a su agencia en Nexo Bot.` : 'Se quitó la agencia de Nexo Bot.');
+      current.reload();
+      setOpen(false);
+    });
+  if (!configured && !agencyId) return null;
+  return (
+    <section className="card form-section" style={{ marginTop: 24 }}>
+      <h2>Agencia en Nexo Bot</h2>
+      <p className="hint">
+        {agencyId
+          ? `Ligado a ${linkedName ?? 'su agencia'} en app.nxobot.com. Cuando apruebe una propuesta de Nexo Bot, el cliente final se crea en esa cuenta, en implementación.`
+          : 'Si este cliente revende Nexo Bot, lígalo con su agencia: al aprobar una propuesta de Nexo Bot, su cliente final se crea allá automáticamente.'}
+      </p>
+      {open && list ? (
+        <label className="field">
+          <span className="field__label">Agencia</span>
+          <span className="input">
+            <select value={agencyId ?? ''} disabled={busy} onChange={(e) => save(e.target.value)}>
+              <option value="">Ninguna</option>
+              {list.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} · {a.tier}
+                  {a.status !== 'active' ? ' (suspendida)' : ''}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+      ) : (
+        <button type="button" className="btn btn--outline btn--sm" disabled={busy || !configured} onClick={load}>
+          {agencyId ? 'Cambiar agencia' : 'Ligar con su agencia de Nexo Bot'}
+        </button>
+      )}
+      {!configured && <p className="hint">Falta configurar NEXOBOT_API_KEY en Partners.</p>}
+    </section>
   );
 }
 

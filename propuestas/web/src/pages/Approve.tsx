@@ -59,6 +59,15 @@ interface ApprovalDetail {
   draft: Draft | null;
   ai: DraftResponse['ai'] | null;
   existingClientId: number | null;
+  nexobot: NexoApproval | null;
+}
+/** Propuesta de Nexo Bot: el cliente final que se creó (o no) en la agencia al aprobar. */
+interface NexoApproval {
+  plan: string;
+  planName: string;
+  endClient: string;
+  clientId: string | null;
+  error: string | null;
 }
 interface ClientRow {
   id: number;
@@ -318,6 +327,7 @@ export function ApprovePage({ proposalId }: { proposalId: number }) {
   const { query } = useLocation();
   const approvalId = Number(query.get('aprobacion')) || null;
   const [clientApproval, setClientApproval] = useState<ClientApproval | null>(null);
+  const [nexo, setNexo] = useState<NexoApproval | null>(null);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [retries, setRetries] = useState(0);
 
@@ -418,6 +428,7 @@ export function ApprovePage({ proposalId }: { proposalId: number }) {
         .then((r) => {
           if (!alive) return;
           setClientApproval(r.approval);
+          setNexo(r.nexobot);
           if (r.approval.status === 'listo' && r.draft && r.ai) applyDraft({ draft: r.draft, ai: r.ai, existingClientId: r.existingClientId });
           else if (r.approval.status === 'generando') timer = window.setTimeout(load, 4000);
           else if (r.approval.status !== 'error') setApprovalError('Esta aprobación ya se convirtió en proyecto o se descartó.');
@@ -766,6 +777,37 @@ export function ApprovePage({ proposalId }: { proposalId: number }) {
             {clientApproval.version !== proposal.version && ` · aprobó la versión ${clientApproval.version} (hoy va en la ${proposal.version})`}
           </span>
           {clientApproval.notes && <span>Comentarios: «{clientApproval.notes}»</span>}
+        </div>
+      )}
+      {nexo && (
+        <div className={`callout${nexo.clientId ? '' : ' callout--warn'}`}>
+          {nexo.clientId ? (
+            <span>
+              <strong>Nexo Bot:</strong> {nexo.endClient} quedó creado en la cuenta de la agencia con el plan {nexo.planName}, en implementación. La mensualidad empieza
+              cuando completes la tarea de salida en vivo del proyecto (o con «Salida en vivo» en el proyecto).
+            </span>
+          ) : (
+            <span>
+              <strong>Nexo Bot:</strong> {nexo.error ? `no se pudo crear ${nexo.endClient || 'el cliente final'}. ${nexo.error}` : `creando ${nexo.endClient}…`}{' '}
+              <button
+                type="button"
+                className="btn btn--outline btn--xs"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    try {
+                      setNexo(await api<NexoApproval>('POST', `proposal-approvals/${approvalId}/nexobot`));
+                    } catch (err) {
+                      setNexo((n) => (n ? { ...n, error: (err as Error).message } : n));
+                      throw err;
+                    }
+                  })
+                }
+              >
+                Reintentar
+              </button>
+            </span>
+          )}
         </div>
       )}
       {approvalError && <ErrorBox message={approvalError} />}
