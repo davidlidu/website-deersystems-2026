@@ -88,6 +88,10 @@ export interface TemplateData {
    * cuenta de Nexo Bot con este plan, en implementación. La mensualidad la cobra Nexo Bot desde la salida en vivo.
    */
   nexobotPlan?: 'starter' | 'premium' | 'advance';
+  /** Mensualidad pactada con la agencia para este cliente (COP): Nexo Bot la cobra en lugar del precio mayorista. */
+  nexobotPrice?: number;
+  /** Permanencia mínima en meses desde la salida en vivo (3, 6 o 12). */
+  nexobotCommitment?: number;
 }
 
 interface Row {
@@ -173,6 +177,8 @@ export function cleanData(raw: unknown): TemplateData {
       return phases.length ? { phases } : {};
     })(),
     ...(b.nexobotPlan === 'starter' || b.nexobotPlan === 'premium' || b.nexobotPlan === 'advance' ? { nexobotPlan: b.nexobotPlan } : {}),
+    ...(typeof b.nexobotPrice === 'number' && Number.isFinite(b.nexobotPrice) && b.nexobotPrice >= 0 ? { nexobotPrice: Math.round(b.nexobotPrice) } : {}),
+    ...([3, 6, 12].includes(Number(b.nexobotCommitment)) ? { nexobotCommitment: Number(b.nexobotCommitment) } : {}),
   };
 }
 
@@ -730,7 +736,8 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
   const cliente = d.endClient || d.agency || 'Cliente';
   const who = d.endClient || d.agency;
   const unico = base.filter((i) => i.billing === 'unico').reduce((s, i) => s + i.price, 0);
-  const split = d.terms.some((t) => /50\s*%/.test(t));
+  // Pago partido solo si los términos lo dicen («50% para iniciar y 50% al entregar»), no por cualquier «50%» (p. ej. un descuento).
+  const split = d.terms.some((t) => /50\s*%[^.]*(iniciar|anticipo|entreg)/i.test(t));
   const ficha = d.agency && d.endClient ? [['Agencia', d.agency], ['Cliente final', d.endClient]] : [['Cliente', cliente]];
   const h = headline(d);
   const intro = d.intro.split(/\n+/).map((x) => x.trim()).filter(Boolean);
@@ -918,7 +925,9 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
         // Cobros recurrentes; con `anual`, el cliente elige al aprobar si paga mes a mes o por año (12 meses).
         recurrentes: base.filter((i) => i.billing !== 'unico').map((i) => ({ concepto: i.name, valor: i.price, periodo: i.billing, anual: i.annual ? i.price * 12 : null })),
         plazo: d.timeline || null,
-        ...(d.nexobotPlan ? { nexobot: { plan: d.nexobotPlan, endClient: d.endClient } } : {}),
+        ...(d.nexobotPlan
+          ? { nexobot: { plan: d.nexobotPlan, endClient: d.endClient, price: d.nexobotPrice ?? null, commitmentMonths: d.nexobotCommitment ?? 0 } }
+          : {}),
         adicionales: extras.map((i) => ({ concepto: i.name, valor: i.price, periodo: i.billing, anual: i.annual ? i.price * 12 : null })),
         // Todo lo de la propuesta, para la página de aprobar: el cliente ve lo incluido, marca los adicionales
         // y elige cómo pagar cada mensualidad que permite pago anual.
