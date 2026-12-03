@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, useApi } from '../lib';
+import { pickFromDrive } from '../picker';
 import { Loading, useAction, useToast } from '../ui';
 import type { ProposalRow } from './Proposals';
 
@@ -9,6 +10,25 @@ interface ClientLite {
   contact_name: string;
   email: string | null;
 }
+
+/** Documento de soporte: del computador (base64) o de Drive (Partners lo descarga al enviar). */
+interface Support {
+  name: string;
+  size?: number;
+  mime?: string;
+  data?: string;
+  driveId?: string;
+}
+
+const MAX_SUPPORT = 18 * 1024 * 1024;
+const toBase64 = (f: Blob) =>
+  new Promise<string>((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',')[1] ?? '');
+    r.onerror = () => fail(new Error('No se pudo leer el archivo.'));
+    r.readAsDataURL(f);
+  });
+const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 interface Item {
   id: number;
@@ -53,6 +73,8 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   const [message, setMessage] = useState(defaultMessage(many, !!reply));
   const [items, setItems] = useState<Item[]>(proposals.map((p) => ({ id: p.id, title: p.title || p.slug, note: '', active: p.active })));
   const [preview, setPreview] = useState<string | null>(null);
+  const [support, setSupport] = useState<Support[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const { busy, run } = useAction();
   const toast = useToast();
 
@@ -61,7 +83,36 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
     toInput.current?.focus();
   }, []);
 
-  const payload = () => ({ to, cc, name, subject, message, requestId: reply?.requestId ?? null, items: items.map(({ id, title, note }) => ({ id, title, note })) });
+  const payload = () => ({
+    to,
+    cc,
+    name,
+    subject,
+    message,
+    requestId: reply?.requestId ?? null,
+    items: items.map(({ id, title, note }) => ({ id, title, note })),
+    support: support.map(({ name, mime, data, driveId }) => ({ name, mime, data, driveId })),
+  });
+  const localSize = support.reduce((n, s) => n + (s.size ?? 0), 0);
+
+  const addFiles = (files: File[]) =>
+    run(async () => {
+      let next = [...support];
+      for (const f of files) {
+        if (next.reduce((n, s) => n + (s.size ?? 0), 0) + f.size > MAX_SUPPORT) {
+          toast(`«${f.name}» no cabe: los documentos pueden pesar hasta 18 MB en total. Comparte su enlace de Drive en el mensaje.`, true);
+          continue;
+        }
+        next = [...next.filter((s) => s.name !== f.name), { name: f.name, size: f.size, mime: f.type || 'application/octet-stream', data: await toBase64(f) }];
+      }
+      setSupport(next.slice(0, 8));
+    });
+
+  const addFromDrive = () =>
+    run(async () => {
+      const picked = await pickFromDrive();
+      setSupport([...support, ...picked.filter((p) => !support.some((s) => s.driveId === p.id)).map((p) => ({ name: p.name, driveId: p.id }))].slice(0, 8));
+    });
   const paused = items.filter((i) => !i.active);
 
   // Al elegir el correo de un cliente conocido, el saludo usa su contacto.
@@ -81,7 +132,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   const send = () =>
     run(async () => {
       const r = await api<{ to: string[] }>('POST', 'proposals/send', payload());
-      toast(`${many ? `${items.length} propuestas enviadas` : 'Propuesta enviada'} a ${r.to.join(', ')}${reply ? ', en el mismo hilo del correo' : ''}.`);
+      toast(`${many ? `${items.length} propuestas enviadas` : 'Propuesta enviada'} a ${r.to.join(', ')}${reply ? ', en el mismo hilo del correo' : ''}${support.length ? `, con ${support.length} ${support.length === 1 ? 'documento' : 'documentos'} de soporte` : ''}.`);
       onSent();
       ref.current?.close();
     });
@@ -128,6 +179,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                 {subject}
               </span>
             </div>
+            {support.length > 0 && <p className="hint">📎 Adjuntos: {support.map((s) => s.name).join(' · ')}</p>}
             {/* sandbox sin permisos: el HTML del correo no puede ejecutar nada en el portal. */}
             <iframe className="mail-preview" sandbox="" srcDoc={preview} title="Vista previa del correo de propuestas" />
             <div className="actions actions--tight">
@@ -253,6 +305,46 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                   )}
                 </div>
               ))}
+            </div>
+
+            <div className="send-support">
+              <span className="field__label">Documentos de soporte (opcional)</span>
+              <p className="hint">
+                Una investigación, un caso de éxito, una ficha técnica… lo que respalde la propuesta. Van adjuntos al mismo correo (hasta 18 MB en total); los Documentos,
+                Hojas y Presentaciones de Google se adjuntan en PDF.
+              </p>
+              {support.length > 0 && (
+                <ul className="send-support__list">
+                  {support.map((s) => (
+                    <li key={s.driveId ?? s.name}>
+                      {s.driveId ? '📁' : '📎'} {s.name} <span className="hint">({s.driveId ? 'Drive' : kb(s.size ?? 0)})</span>{' '}
+                      <button type="button" className="linklike" disabled={busy} onClick={() => setSupport(support.filter((x) => x !== s))}>
+                        quitar
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="actions actions--tight">
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])];
+                    e.target.value = '';
+                    addFiles(files);
+                  }}
+                />
+                <button type="button" className="btn btn--outline btn--xs" disabled={busy || support.length >= 8} onClick={() => fileInput.current?.click()}>
+                  📎 Adjuntar archivo
+                </button>
+                <button type="button" className="btn btn--outline btn--xs" disabled={busy || support.length >= 8} onClick={addFromDrive}>
+                  📁 Desde Drive
+                </button>
+                {localSize > 0 && <span className="hint">{kb(localSize)} del computador</span>}
+              </div>
             </div>
 
             <div className="actions actions--tight">

@@ -453,9 +453,19 @@ export function proposalsOffer(p: {
   name: string;
   message: string;
   items: { title: string; note: string; url: string }[];
+  /** Documentos de soporte que van adjuntos (p. ej. una investigación que respalda la propuesta): solo los nombres. */
+  support?: string[];
 }): Mail {
   const first = p.name.trim().split(/\s+/)[0] ?? '';
   const many = p.items.length > 1;
+  const support = p.support ?? [];
+  const supportHtml = support.length
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;border:1px solid ${C.hairline};border-radius:14px;background:${C.canvas}">
+    <tr><td style="padding:18px 22px 12px;font:500 11px/1.4 ${MONO};letter-spacing:.18em;text-transform:uppercase;color:${C.cian}">${support.length > 1 ? 'Documentos de soporte adjuntos' : 'Documento de soporte adjunto'}</td></tr>
+    ${support.map((n) => `<tr><td style="padding:0 22px 10px;font:400 14px/1.5 ${FONT};color:${C.ink}">&#128206; ${esc(n)}</td></tr>`).join('')}
+    <tr><td style="padding:2px 22px 18px;font:400 13px/1.6 ${FONT};color:${C.body}">${support.length > 1 ? 'Los encuentras adjuntos a este correo' : 'Lo encuentras adjunto a este correo'}: ${support.length > 1 ? 'respaldan' : 'respalda'} lo que te proponemos.</td></tr>
+  </table>`
+    : '';
   const greeting = first ? `Hola, ${first}:` : 'Hola:';
   const paragraphs = plainParagraphs(p.message);
   const num = (i: number) => String(i + 1).padStart(2, '0');
@@ -519,6 +529,7 @@ export function proposalsOffer(p: {
           </td></tr>
           <tr><td style="padding:10px 30px 4px">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${cards}</table>
+            ${supportHtml}
           </td></tr>
           <tr><td style="padding:0 30px">${whyHtml}</td></tr>
           <tr><td style="padding:0 30px 30px">
@@ -542,6 +553,7 @@ export function proposalsOffer(p: {
     '',
     ...paragraphs.flatMap((x) => [x, '']),
     ...p.items.flatMap((it, i) => [`${many ? `Propuesta ${num(i)}: ` : ''}${it.title}`, ...(it.note ? [it.note] : []), `Ver la propuesta: ${it.url}`, '']),
+    ...(support.length ? [`Documentos de soporte adjuntos: ${support.join(', ')}`, ''] : []),
     'Por qué DeerSystems',
     ...why.map(([k, v]) => `• ${k}. ${v}`),
     '',

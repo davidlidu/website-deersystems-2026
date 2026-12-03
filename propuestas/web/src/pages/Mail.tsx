@@ -53,6 +53,9 @@ interface Campaign {
   failed: number;
   createdAt: string;
   results?: { email: string; ok: boolean; error?: string }[];
+  draft?: Draft;
+  recipients?: Recipient[];
+  attachments?: string[];
 }
 
 interface Data {
@@ -112,6 +115,8 @@ export function MailPage({ client, ownerName }: { client?: { id: number; name: s
   const [pasting, setPasting] = useState(false);
   const [sending, setSending] = useState<Campaign | null>(null);
   const [open, setOpen] = useState<Campaign | null>(null);
+  /** Cambia al enviar: vuelve a montar «Escribir con IA» en blanco. */
+  const [round, setRound] = useState(0);
   const started = useRef(false);
   const { busy, run } = useAction();
   const toast = useToast();
@@ -175,6 +180,13 @@ export function MailPage({ client, ownerName }: { client?: { id: number; name: s
       const c = await api<Campaign>('POST', 'mail-campaigns', { draft, recipients: valid, attachments, clientId: client?.id });
       setSending(c);
       setData({ ...d, campaigns: [c, ...d.campaigns] });
+      // Enviado: la sección vuelve a ceros para el próximo correo (lo enviado queda en «Enviados» → «Ver el correo»).
+      setTemplateId(null);
+      setDraft(blank());
+      setRecipients([]);
+      setAttachments([]);
+      setRound((r) => r + 1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   };
 
@@ -213,6 +225,7 @@ export function MailPage({ client, ownerName }: { client?: { id: number; name: s
 
       {client && (
         <AiWriter
+          key={round}
           clientId={client.id}
           projects={d.projects}
           draft={draft}
@@ -419,13 +432,14 @@ export function MailPage({ client, ownerName }: { client?: { id: number; name: s
                       ))}
                     </ul>
                   )}
+                  {open?.id === c.id && open.draft && <SentMail campaign={open} />}
                 </div>
                 <div className="item__actions">
                   <button
                     className="btn btn--outline btn--sm"
                     onClick={() => (open?.id === c.id ? setOpen(null) : run(async () => setOpen(await api<Campaign>('GET', `mail-campaigns/${c.id}`))))}
                   >
-                    {open?.id === c.id ? 'Ocultar' : 'Ver detalle'}
+                    {open?.id === c.id ? 'Ocultar' : 'Ver el correo'}
                   </button>
                 </div>
               </article>
@@ -861,6 +875,48 @@ function Attachments({ list, onChange, projects, ownerName }: { list: Attachment
         ))}
       </div>
       <span className="hint">Cada destinatario recibe los mismos adjuntos. Hasta 18 MB en total; si es más grande, compártelo como enlace de Drive en el mensaje.</span>
+    </div>
+  );
+}
+
+/** El correo tal como le llegó a cada destinatario (el enlace de acceso se muestra de muestra: el real era personal). */
+function SentMail({ campaign }: { campaign: Campaign }) {
+  const list = campaign.recipients ?? [];
+  const [index, setIndex] = useState(0);
+  const [html, setHtml] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ html: string }>('POST', 'mail-campaigns/preview', { draft: campaign.draft, recipients: list, index })
+      .then((r) => setHtml(r.html))
+      .catch(() => setHtml(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaign, index]);
+  return (
+    <div className="mail-sent">
+      <div className="mail-accordion__meta">
+        {list.length > 1 ? (
+          <span className="input input--chip">
+            <select value={index} onChange={(e) => setIndex(Number(e.target.value))} aria-label="Como le llegó a">
+              {list.map((r, j) => (
+                <option key={r.email} value={j}>
+                  Como le llegó a: {r.name || r.email}
+                </option>
+              ))}
+            </select>
+          </span>
+        ) : (
+          <span>
+            <small>Para</small>
+            {list[0]?.email ?? '—'}
+          </span>
+        )}
+        {!!campaign.attachments?.length && (
+          <span>
+            <small>Adjuntos</small>
+            {campaign.attachments.join(' · ')}
+          </span>
+        )}
+      </div>
+      {html ? <iframe className="mail-preview" sandbox="" srcDoc={html} title="Correo enviado" /> : <Loading />}
     </div>
   );
 }
