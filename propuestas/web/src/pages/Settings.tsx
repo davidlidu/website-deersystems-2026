@@ -24,6 +24,8 @@ interface Route {
 }
 interface AiSettings {
   profiles: Record<Profile, Route>;
+  dictation: Target;
+  dictationOptions: { target: Target; label: string; hint: string }[];
   monthlyBudgetUsd: number;
   prices: Record<string, Price>;
   keys: Record<Provider, { saved: string | null; fromEnv: boolean }>;
@@ -195,6 +197,7 @@ function AiTab() {
     run(async () => {
       const saved = await api<AiSettings>('PUT', 'settings/ai', {
         profiles: form.profiles,
+        dictation: form.dictation,
         monthlyBudgetUsd: form.monthlyBudgetUsd,
         prices: form.prices,
         ...extra,
@@ -341,6 +344,28 @@ function AiTab() {
             </div>
           );
         })}
+        <label className="field">
+          <span className="field__label">Dictado (🎙 Dictar) · modelo de voz a texto</span>
+          <span className="input">
+            <select
+              value={`${form.dictation.provider}|${form.dictation.model}`}
+              onChange={(e) => {
+                const [provider, ...rest] = e.target.value.split('|');
+                setForm({ ...form, dictation: { provider: provider as Provider, model: rest.join('|') } });
+              }}
+            >
+              {form.dictationOptions.map((o) => (
+                <option key={`${o.target.provider}|${o.target.model}`} value={`${o.target.provider}|${o.target.model}`}>
+                  {o.label} — {o.hint}
+                </option>
+              ))}
+            </select>
+          </span>
+          <span className="hint">
+            Los de OpenRouter son modelos solo de voz a texto: rápidos, baratos y reciben el audio comprimido. Los de Gemini usan su clave y van sin razonamiento
+            previo. Si el de OpenRouter falla, el dictado prueba con Gemini.
+          </span>
+        </label>
         <label className="field narrow">
           <span className="field__label">Presupuesto mensual (US$) · aviso al superarlo</span>
           <span className="input">
