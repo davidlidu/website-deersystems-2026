@@ -32,6 +32,8 @@ interface Doc {
   visibility: 'internal' | 'shared';
   byClient: boolean;
   canEdit: boolean;
+  /** Enlace público (sin iniciar sesión); solo lo ve el administrador. */
+  publicUrl: string | null;
 }
 
 /** Un archivo que está dentro de un proyecto del cliente. */
@@ -183,6 +185,23 @@ export function ClientDocs({
       setData([...added, ...docs]);
       toast(`${added.length} documento(s) enlazado(s) desde tu Drive.`);
     });
+
+  const copy = (link: string) => navigator.clipboard.writeText(link).then(() => toast('Enlace público copiado: se abre sin iniciar sesión.'), () => toast('No se pudo copiar.', true));
+
+  const share = (d: Doc) => {
+    if (d.publicUrl) return void copy(d.publicUrl);
+    if (!confirm(`¿Crear un enlace público para «${d.name}»? Cualquiera que lo tenga podrá verlo y descargarlo sin iniciar sesión.`)) return;
+    run(async () => {
+      const next = await api<Doc>('POST', `client-documents/${d.id}/share`);
+      replace(next);
+      if (next.publicUrl) await copy(next.publicUrl);
+    });
+  };
+
+  const unshare = (d: Doc) => {
+    if (!confirm(`¿Quitar el enlace público de «${d.name}»? Quien lo tenga ya no podrá abrirlo.`)) return;
+    run(async () => replace(await api<Doc>('DELETE', `client-documents/${d.id}/share`)));
+  };
 
   const patch = (d: Doc, body: Record<string, unknown>) => run(async () => replace(await api<Doc>('PATCH', `client-documents/${d.id}`, body)));
 
@@ -351,6 +370,16 @@ export function ClientDocs({
                 <a className="btn btn--outline btn--xs" href={`/api/client-documents/${d.id}/download`}>
                   Descargar
                 </a>
+                {!client && (
+                  <button className="btn btn--outline btn--xs" disabled={busy} onClick={() => share(d)} title={d.publicUrl ? 'Copiar el enlace público' : 'Crear un enlace que se abre sin iniciar sesión'}>
+                    {d.publicUrl ? '🔗 Copiar enlace' : '🔗 Enlace público'}
+                  </button>
+                )}
+                {!client && d.publicUrl && (
+                  <button className="btn btn--outline btn--xs" disabled={busy} onClick={() => unshare(d)} title="Quitar el enlace público">
+                    ✕
+                  </button>
+                )}
                 {!client && (
                   <button className="btn btn--outline btn--xs" onClick={() => (setPicked([d.id]), setSending(true))}>
                     Enviar
