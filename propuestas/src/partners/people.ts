@@ -3,7 +3,7 @@ import { AiError, completeJson } from '../ai.ts';
 import { db as sqlite } from '../db.ts';
 import { HttpError, json, readJson } from '../http.ts';
 import type { Viewer } from './auth.ts';
-import { requireOwner, str } from './common.ts';
+import { linkClientPeople, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 
 /**
@@ -32,9 +32,10 @@ export const OWNER_KEY = 'yo';
 export function normalizePeople(raw: unknown, clientId?: number | null): ProjectPerson[] {
   const team = new Set(db.listTeam().map((a) => a.id));
   // Las personas del cliente pueden quedar ligadas a su cuenta del portal (entran y ven solo sus tareas).
-  const clientAccounts = new Set(clientId ? db.listClientAccounts(clientId).map((a) => a.id) : []);
+  const accounts = clientId ? db.listClientAccounts(clientId) : [];
+  const clientAccounts = new Set(accounts.map((a) => a.id));
   const seen = new Set<string>();
-  return ((Array.isArray(raw) ? raw : []) as Record<string, unknown>[])
+  const list = ((Array.isArray(raw) ? raw : []) as Record<string, unknown>[])
     .slice(0, 30)
     .map((p, i) => {
       const side = p?.side === 'cliente' ? ('cliente' as const) : ('deersystems' as const);
@@ -50,6 +51,8 @@ export function normalizePeople(raw: unknown, clientId?: number | null): Project
       };
     })
     .filter((p) => p.name && !seen.has(p.key) && seen.add(p.key));
+  // Las del cliente sin cuenta se ligan solas a la cuenta del portal con su nombre (si no hay duda).
+  return linkClientPeople(list, accounts);
 }
 
 export const peopleOf = (project: Pick<db.Project, 'people' | 'client_id'>): ProjectPerson[] => {
