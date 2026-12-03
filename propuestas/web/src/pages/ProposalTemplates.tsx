@@ -14,6 +14,30 @@ import type { ProposalRow } from './Proposals';
 
 type Billing = 'unico' | 'mensual' | 'anual' | 'hora';
 type Category = 'agencia' | 'personalizada';
+type TemplateType = 'web' | 'tienda' | 'chatbot' | 'mantenimiento' | 'marketing' | 'software' | 'otro';
+/** Tipos de plantilla, en el orden en que se muestran. */
+const TYPES: { key: TemplateType; label: string; icon: string }[] = [
+  { key: 'web', label: 'Sitios web y landing pages', icon: '🌐' },
+  { key: 'tienda', label: 'Tiendas en línea', icon: '🛒' },
+  { key: 'chatbot', label: 'Chatbots e IA', icon: '🤖' },
+  { key: 'mantenimiento', label: 'Mantenimiento y soporte', icon: '🛠️' },
+  { key: 'marketing', label: 'Marketing', icon: '📣' },
+  { key: 'software', label: 'Software a la medida', icon: '🧩' },
+  { key: 'otro', label: 'Otras', icon: '📄' },
+];
+const typeLabel = (k: TemplateType) => TYPES.find((t) => t.key === k)?.label ?? 'Otras';
+/** Igual que en el servidor (inferType): para el tipo sugerido mientras escribes una plantilla nueva. */
+function guessType(name: string, title: string): TemplateType {
+  const t = `${name} ${title}`.toLowerCase();
+  if (/mantenimiento|soporte|hosting|ajustes|por horas|bolsa de horas/.test(t)) return 'mantenimiento';
+  if (/nexo ?bot|chatbot|agente|inteligencia artificial|\bia\b|whatsapp|asistente/.test(t)) return 'chatbot';
+  if (/shopify|tienda|e-?commerce|woocommerce/.test(t)) return 'tienda';
+  if (/email|sms|marketing|campa[ñn]|redes sociales|\bseo\b|pauta|ads\b/.test(t)) return 'marketing';
+  if (/wordpress|landing|website|sitio web|p[áa]gina web|\bweb\b/.test(t)) return 'web';
+  if (/\bapp\b|aplicaci[óo]n|software|sistema|plataforma|\bcrm\b|\berp\b|automatizaci|integraci|portal/.test(t)) return 'software';
+  return 'otro';
+}
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 interface Item {
   name: string;
@@ -162,6 +186,7 @@ function withNexoPlan(d: TemplateData, deal: NexoDeal): TemplateData {
 interface Template {
   id: number;
   name: string;
+  type: TemplateType;
   category: Category;
   base: boolean;
   uses: number;
@@ -216,7 +241,7 @@ function totalsLine(t: Pick<Template, 'totals'>, c: TemplateData['currency']) {
     .join(' · ');
 }
 
-type Editing = { id: number | null; name: string; category: Category; data: TemplateData };
+type Editing = { id: number | null; name: string; category: Category; type?: TemplateType; data: TemplateData };
 
 export function ProposalTemplates({
   onPublished,
@@ -268,6 +293,9 @@ function TemplatesBody({ onPublished, draft }: { onPublished: (p: ProposalRow, s
   const [ai, setAi] = useState(false);
   const [using, setUsing] = useState<{ id: number; name: string; data: TemplateData } | null>(null);
   const [previewing, setPreviewing] = useState<{ id: number; html: string } | null>(null);
+  const [typeFilter, setTypeFilter] = useState<TemplateType | 'todas'>('todas');
+  const [audience, setAudience] = useState<Category | 'todas'>('todas');
+  const [q, setQ] = useState('');
   const { busy, run } = useAction();
   const toast = useToast();
 
@@ -287,7 +315,7 @@ function TemplatesBody({ onPublished, draft }: { onPublished: (p: ProposalRow, s
         onCancel={() => setEditing(null)}
         onSaved={(t) => {
           saved(t);
-          setEditing({ id: t.id, name: t.name, category: t.category, data: t.data });
+          setEditing({ id: t.id, name: t.name, category: t.category, type: t.type, data: t.data });
         }}
         onUse={(t, d) => setUsing({ id: t.id, name: t.name, data: d })}
         using={using}
@@ -301,10 +329,20 @@ function TemplatesBody({ onPublished, draft }: { onPublished: (p: ProposalRow, s
     );
   }
 
-  const groups: { key: Category; title: string; hint: string }[] = [
-    { key: 'agencia', title: 'Para agencias', hint: 'Planes prediseñados para asignar a una agencia o a su cliente.' },
-    { key: 'personalizada', title: 'Personalizadas', hint: 'Las propuestas a la medida que guardas para volver a usar.' },
-  ];
+  // Filtros: por tipo de servicio, para quién (agencias o personalizadas) y búsqueda por nombre, título o cliente.
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const matches = (t: Template) => {
+    if (audience !== 'todas' && t.category !== audience) return false;
+    if (!words.length) return true;
+    const hay = fold([t.name, t.data.title, t.data.agency, t.data.endClient, typeLabel(t.type)].join(' '));
+    return words.every((w) => hay.includes(w));
+  };
+  const visible = list.filter(matches);
+  const countOf = (k: TemplateType) => visible.filter((t) => t.type === k).length;
+  const shownTypes = TYPES.filter((ty) => (typeFilter === 'todas' || typeFilter === ty.key) && countOf(ty.key) > 0);
+  // Dentro de cada tipo: primero las de agencias, luego las personalizadas; por nombre.
+  const sorted = (rows: Template[]) =>
+    [...rows].sort((a, b) => (a.category === b.category ? a.name.localeCompare(b.name, 'es') : a.category === 'agencia' ? -1 : 1));
 
   return (
     <>
@@ -325,76 +363,100 @@ function TemplatesBody({ onPublished, draft }: { onPublished: (p: ProposalRow, s
         </span>
       </div>
 
-      {groups.map((g) => {
-        const rows = list.filter((t) => t.category === g.key);
+      <div className="filters tpl-filters">
+        <button className={`chip${typeFilter === 'todas' ? ' is-active' : ''}`} onClick={() => setTypeFilter('todas')}>
+          Todas <span className="mono">{visible.length}</span>
+        </button>
+        {TYPES.filter((ty) => list.some((t) => t.type === ty.key)).map((ty) => (
+          <button key={ty.key} className={`chip${typeFilter === ty.key ? ' is-active' : ''}`} onClick={() => setTypeFilter(typeFilter === ty.key ? 'todas' : ty.key)}>
+            {ty.icon} {ty.label} <span className="mono">{countOf(ty.key)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="filters tpl-filters">
+        {(['todas', 'agencia', 'personalizada'] as const).map((a) => (
+          <button key={a} className={`chip${audience === a ? ' is-active' : ''}`} onClick={() => setAudience(a)}>
+            {{ todas: 'Para todos', agencia: 'Para agencias', personalizada: 'Personalizadas' }[a]}
+          </button>
+        ))}
+        <span className="input input--search input--chip">
+          <input type="search" placeholder="Buscar por nombre, título o cliente…" aria-label="Buscar plantillas" value={q} onChange={(e) => setQ(e.target.value)} />
+        </span>
+      </div>
+
+      {shownTypes.length === 0 && (
+        <Empty>
+          {list.length ? 'Ninguna plantilla coincide con el filtro.' : 'Aún no tienes plantillas: crea una propuesta personalizada o una con IA.'}
+        </Empty>
+      )}
+      {shownTypes.map((ty) => {
+        const rows = sorted(visible.filter((t) => t.type === ty.key));
         return (
-          <section className="section" key={g.key}>
+          <section className="section" key={ty.key}>
             <div className="section__head">
-              <h2>{g.title}</h2>
+              <h2>
+                {ty.icon} {ty.label}
+              </h2>
               <span className="mono">{rows.length}</span>
             </div>
-            <p className="hint tpl-hint">{g.hint}</p>
-            {rows.length ? (
-              <div className="list">
-                {rows.map((t) => (
-                  <article key={t.id} className="item card tpl">
-                    <div>
-                      <div className="item__title">
-                        {t.name}
-                        {t.base && <span className="tag">Base</span>}
-                      </div>
-                      <div className="tpl__sub">
-                        {t.data.title}
-                        {(t.data.agency || t.data.endClient) && <> · para {[t.data.agency, t.data.endClient].filter(Boolean).join(' / ')}</>}
-                      </div>
-                      <div className="item__meta">
-                        <span>{totalsLine(t, t.data.currency) || 'Sin valores'}</span>
-                        {t.data.items.some((i) => i.optional) && <span>+ {t.data.items.filter((i) => i.optional).length} opcionales</span>}
-                        <span>{t.uses ? `Usada ${t.uses} ${t.uses === 1 ? 'vez' : 'veces'}` : 'Sin usar'}</span>
-                      </div>
+            <div className="list">
+              {rows.map((t) => (
+                <article key={t.id} className="item card tpl">
+                  <div>
+                    <div className="item__title">
+                      {t.name}
+                      <span className="tag">{t.category === 'agencia' ? 'Agencias' : 'Personalizada'}</span>
+                      {t.base && <span className="tag">Base</span>}
                     </div>
-                    <div className="item__actions">
-                      <button className="btn btn--primary btn--sm" onClick={() => setUsing({ id: t.id, name: t.name, data: t.data })}>
-                        Usar
-                      </button>
-                      <button
-                        className="btn btn--outline btn--sm"
-                        disabled={busy}
-                        title="Ver la propuesta tal como la verá el cliente"
-                        onClick={() => run(async () => setPreviewing({ id: t.id, html: await previewHtml(t.data) }))}
-                      >
-                        Vista previa
-                      </button>
-                      <button className="btn btn--outline btn--sm" onClick={() => setEditing({ id: t.id, name: t.name, category: t.category, data: t.data })}>
-                        Editar
-                      </button>
-                      <button
-                        className="btn btn--outline btn--sm"
-                        onClick={() => setEditing({ id: null, name: `${t.name} (copia)`, category: 'personalizada', data: structuredClone(t.data) })}
-                      >
-                        Duplicar
-                      </button>
-                      <button
-                        className="btn btn--outline btn--sm btn--danger"
-                        disabled={busy}
-                        onClick={() => {
-                          if (!confirm(`¿Eliminar la plantilla «${t.name}»? Las propuestas ya publicadas con ella no cambian.`)) return;
-                          run(async () => {
-                            await api('DELETE', `proposal-templates/${t.id}`);
-                            setData(list.filter((x) => x.id !== t.id));
-                            toast('Plantilla eliminada.');
-                          });
-                        }}
-                      >
-                        Eliminar
-                      </button>
+                    <div className="tpl__sub">
+                      {t.data.title}
+                      {(t.data.agency || t.data.endClient) && <> · para {[t.data.agency, t.data.endClient].filter(Boolean).join(' / ')}</>}
                     </div>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <Empty>{g.key === 'personalizada' ? 'Aún no tienes propuestas personalizadas: crea una o duplica una plantilla.' : 'No hay plantillas.'}</Empty>
-            )}
+                    <div className="item__meta">
+                      <span>{totalsLine(t, t.data.currency) || 'Sin valores'}</span>
+                      {t.data.items.some((i) => i.optional) && <span>+ {t.data.items.filter((i) => i.optional).length} opcionales</span>}
+                      <span>{t.uses ? `Usada ${t.uses} ${t.uses === 1 ? 'vez' : 'veces'}` : 'Sin usar'}</span>
+                    </div>
+                  </div>
+                  <div className="item__actions">
+                    <button className="btn btn--primary btn--sm" onClick={() => setUsing({ id: t.id, name: t.name, data: t.data })}>
+                      Usar
+                    </button>
+                    <button
+                      className="btn btn--outline btn--sm"
+                      disabled={busy}
+                      title="Ver la propuesta tal como la verá el cliente"
+                      onClick={() => run(async () => setPreviewing({ id: t.id, html: await previewHtml(t.data) }))}
+                    >
+                      Vista previa
+                    </button>
+                    <button className="btn btn--outline btn--sm" onClick={() => setEditing({ id: t.id, name: t.name, category: t.category, type: t.type, data: t.data })}>
+                      Editar
+                    </button>
+                    <button
+                      className="btn btn--outline btn--sm"
+                      onClick={() => setEditing({ id: null, name: `${t.name} (copia)`, category: 'personalizada', type: t.type, data: structuredClone(t.data) })}
+                    >
+                      Duplicar
+                    </button>
+                    <button
+                      className="btn btn--outline btn--sm btn--danger"
+                      disabled={busy}
+                      onClick={() => {
+                        if (!confirm(`¿Eliminar la plantilla «${t.name}»? Las propuestas ya publicadas con ella no cambian.`)) return;
+                        run(async () => {
+                          await api('DELETE', `proposal-templates/${t.id}`);
+                          setData(list.filter((x) => x.id !== t.id));
+                          toast('Plantilla eliminada.');
+                        });
+                      }}
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
           </section>
         );
       })}
@@ -455,6 +517,8 @@ function TemplateEditor({
 }) {
   const [name, setName] = useState(initial.name);
   const [category, setCategory] = useState<Category>(initial.category);
+  // '' = automático (se deduce del nombre y el título).
+  const [type, setType] = useState<TemplateType | ''>(initial.type ?? '');
   const [d, setD] = useState<TemplateData>(initial.data);
   const [preview, setPreview] = useState<string | null>(null);
   const rates = useApi<Rates>('proposal-templates/rates');
@@ -472,7 +536,7 @@ function TemplateEditor({
 
   const save = () =>
     run(async () => {
-      const t = await api<Template>(initial.id ? 'PUT' : 'POST', initial.id ? `proposal-templates/${initial.id}` : 'proposal-templates', { name, category, data: d });
+      const t = await api<Template>(initial.id ? 'PUT' : 'POST', initial.id ? `proposal-templates/${initial.id}` : 'proposal-templates', { name, category, type: type || guessType(name, d.title), data: d });
       onSaved(t);
       toast('Plantilla guardada.');
       return t;
@@ -491,10 +555,20 @@ function TemplateEditor({
         <Field label="Nombre de la plantilla (solo para ti)">
           <input value={name} maxLength={160} onChange={(e) => setName(e.target.value)} placeholder="Chatbot Grupo Oral Flex Click Lab" />
         </Field>
-        <Field label="Tipo">
+        <Field label="Para quién">
           <select value={category} onChange={(e) => setCategory(e.target.value as Category)}>
             <option value="agencia">Para agencias</option>
             <option value="personalizada">Personalizada</option>
+          </select>
+        </Field>
+        <Field label="Tipo de servicio">
+          <select value={type} onChange={(e) => setType(e.target.value as TemplateType | '')}>
+            <option value="">Automático · {typeLabel(guessType(name, d.title))}</option>
+            {TYPES.map((ty) => (
+              <option key={ty.key} value={ty.key}>
+                {ty.icon} {ty.label}
+              </option>
+            ))}
           </select>
         </Field>
         <Field label="Título que ve el cliente" wide>
