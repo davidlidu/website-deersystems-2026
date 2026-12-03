@@ -10165,3 +10165,13 @@ ul.scope-history__reason {
   border-radius: 2px;
   background: linear-gradient(to top, var(--verde) calc(var(--lvl, 0) * 100%), var(--hairline-strong) 0);
 }
+
+.send-support__docs {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+}

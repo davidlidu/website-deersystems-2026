@@ -187,6 +187,11 @@ function readSupport(raw: unknown): Support[] {
     if (url) {
       if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, `«${url}» no es un enlace válido (debe empezar por https://).`);
       out.push({ kind: 'url', name: name === 'documento' ? url.replace(/^https?:\/\//, '').slice(0, 80) : name, url });
+    } else if (Number(r.clientDocId)) {
+      // Un documento de la documentación del cliente: se toma su archivo de Drive.
+      const doc = sqlite.prepare('SELECT name, drive_file_id FROM client_documents WHERE id = ?').get(Number(r.clientDocId)) as { name: string; drive_file_id: string } | undefined;
+      if (!doc) throw new HttpError(404, 'Uno de los documentos del cliente ya no existe.');
+      out.push({ kind: 'drive', id: doc.drive_file_id, name: doc.name, link });
     } else if (typeof r.driveId === 'string' && r.driveId) out.push({ kind: 'drive', id: str(r.driveId, 200), name, link });
     else if (typeof r.data === 'string' && r.data) {
       const mime = str(r.mime, 100);

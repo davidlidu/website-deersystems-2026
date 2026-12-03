@@ -71,7 +71,15 @@ export async function pickFromDrive(): Promise<PickedFile[]> {
   if (!config.configured) throw new Error('Falta la clave de API del selector de Drive (Configuración → Google y correo).');
   await loadPicker();
   const gp = window.google!.picker;
-  return new Promise((resolve) => {
+  // Un diálogo modal abierto queda por encima de todo (capa superior del navegador) y tapa el selector. Mientras se
+  // elige, se cierra sin avisar a React (así no se desmonta ni pierde lo escrito) y luego se vuelve a abrir.
+  const modals = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.matches(':modal'));
+  for (const d of modals) {
+    d.addEventListener('close', (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+    d.close();
+  }
+  const restore = () => modals.forEach((d) => !d.open && d.isConnected && d.showModal());
+  return new Promise<PickedFile[]>((resolve) => {
     const docs = new gp.DocsView(gp.ViewId.DOCS);
     docs.setIncludeFolders(false);
     const picker = new gp.PickerBuilder()
@@ -83,8 +91,13 @@ export async function pickFromDrive(): Promise<PickedFile[]> {
       .setLocale('es')
       .setTitle('Elige archivos de tu Drive')
       .setCallback((data) => {
-        if (data.action === gp.Action.PICKED) resolve((data.docs ?? []).map((d) => ({ id: d.id, name: d.name })));
-        else if (data.action === gp.Action.CANCEL) resolve([]);
+        if (data.action === gp.Action.PICKED) {
+          restore();
+          resolve((data.docs ?? []).map((d) => ({ id: d.id, name: d.name })));
+        } else if (data.action === gp.Action.CANCEL) {
+          restore();
+          resolve([]);
+        }
       })
       .build();
     picker.setVisible(true);
