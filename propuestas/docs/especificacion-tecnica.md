@@ -118,7 +118,7 @@ propuestas/
 | `PORT` | No | `3000` | |
 | `HOME_URL` | No | `https://deersystems.net` | Redirección de la raíz de propuestas |
 | `GEMINI_API_KEY` / `OPENROUTER_API_KEY` | No | — | Respaldo: las del panel tienen prioridad |
-| `NEXOBOT_API_KEY` | No | — | Llave para `/api/partners` de Nexo Bot: crear el cliente final de una agencia al aprobar y marcar su salida en vivo |
+| `NEXOBOT_API_KEY` | No | — | Llave para `/api/partners` de Nexo Bot: crear el cliente final de una agencia al aprobar, marcar su salida en vivo y el cobro mensual (cuenta de cobro consolidada el día de corte, recordatorios, suspensión y reactivación al pagar; ver `src/partners/nexoBilling.ts`) |
 | `NEXOBOT_URL` | No | `https://app.nxobot.com` | URL de Nexo Bot |
 | `MAX_UPLOAD_MB` | No | `100` | Tamaño de una propuesta. Lo descomprimido admite 4 veces eso |
 | `DEV_LOGIN` | Solo local | — | `1` habilita `/auth/dev` si no es producción y ambas URL son `localhost` |

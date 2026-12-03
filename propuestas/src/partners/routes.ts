@@ -60,6 +60,7 @@ import { handleWork } from './work.ts';
 import { handleReports } from './reports.ts';
 import { handleReviews } from './reviews.ts';
 import { handleScope } from './scope.ts';
+import { handleNexoBilling } from './nexoBilling.ts';
 import { handleNexobot, projectView as nexobotProject } from './nexobot.ts';
 import { handlePeople, normalizePeople, peopleOf } from './people.ts';
 import { handleTelegram } from './telegram.ts';
@@ -1463,6 +1464,7 @@ choquen con el cambio. Responde SOLO con JSON: { "text": "las instrucciones adic
   if (await handleImages(route, id, req, res, v, url)) return;
   if (await handlePeople(route, id, req, res, v)) return;
   if (await handleNexobot(route, id, req, res, v)) return;
+  if (await handleNexoBilling(route, id, req, res, v, url)) return;
   if (await handleMeetings(route, id, req, res, v, url)) return;
   if (await handleTemplates(route, id, req, res, v, proposalView)) return;
   if (await handleCampaigns(route, id, req, res, v)) return;

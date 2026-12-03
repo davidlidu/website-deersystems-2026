@@ -27,18 +27,23 @@ export const nexobotConfigured = () => !!KEY;
 
 function addColumn(table: string, column: string, definition: string): void {
   const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-  if (!cols.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  // Sin columnas = la tabla aún no existe (en una base nueva, approvals.ts la crea después de importar este módulo).
+  if (cols.length && !cols.some((c) => c.name === column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
-// El cliente de Partners que es una agencia en Nexo Bot.
-addColumn('clients', 'nexobot_agency_id', 'TEXT');
-// Lo que activa la aprobación: plan y cliente final; y el cliente creado en Nexo Bot (o por qué no se pudo).
-for (const t of ['proposal_approvals', 'projects']) {
-  addColumn(t, 'nexobot_plan', 'TEXT');
-  addColumn(t, 'nexobot_end_client', 'TEXT');
-  addColumn(t, 'nexobot_client_id', 'TEXT');
-  addColumn(t, 'nexobot_error', 'TEXT');
+/** Agrega las columnas de Nexo Bot. approvals.ts la vuelve a llamar tras crear proposal_approvals. */
+export function ensureNexoColumns(): void {
+  // El cliente de Partners que es una agencia en Nexo Bot.
+  addColumn('clients', 'nexobot_agency_id', 'TEXT');
+  // Lo que activa la aprobación: plan y cliente final; y el cliente creado en Nexo Bot (o por qué no se pudo).
+  for (const t of ['proposal_approvals', 'projects']) {
+    addColumn(t, 'nexobot_plan', 'TEXT');
+    addColumn(t, 'nexobot_end_client', 'TEXT');
+    addColumn(t, 'nexobot_client_id', 'TEXT');
+    addColumn(t, 'nexobot_error', 'TEXT');
+  }
+  addColumn('projects', 'nexobot_live_at', 'TEXT');
 }
-addColumn('projects', 'nexobot_live_at', 'TEXT');
+ensureNexoColumns();
 
 interface NexoFields {
   nexobot_plan: string | null;
@@ -75,6 +80,21 @@ export interface NexoAgency {
 }
 
 export const listAgencies = async () => (await call<{ agencies: NexoAgency[] }>('GET', '/agencies')).agencies;
+
+/** Detalle del cobro mensual de la agencia (lo calcula Nexo Bot con su nivel, descuentos y clientes en vivo). */
+export interface AgencyBill {
+  agency: { id: string; name: string; tier: string; tierLabel: string; status: string; discount: number; suspendedByPartners: boolean };
+  period: string;
+  clients: { billed: number; prorated: number; implementing: number };
+  lines: { description: string; quantity: number; unitPrice: number; clientId?: string }[];
+  total: number;
+}
+export const agencyBill = (agencyId: string, period: string) =>
+  call<AgencyBill>('GET', `/agencies/${encodeURIComponent(agencyId)}/billing?period=${encodeURIComponent(period)}`);
+
+/** Suspende (o reactiva) la agencia y sus clientes en Nexo Bot por falta de pago. */
+export const setSuspension = (agencyId: string, suspend: boolean, reason?: string) =>
+  call<{ status: string; clients: number; already: boolean }>('POST', `/agencies/${encodeURIComponent(agencyId)}/suspension`, { suspend, reason });
 
 export const agencyOf = (clientId: number | null | undefined) =>
   clientId ? ((sqlite.prepare('SELECT nexobot_agency_id AS id FROM clients WHERE id = ?').get(clientId) as { id: string | null } | undefined)?.id ?? null) : null;

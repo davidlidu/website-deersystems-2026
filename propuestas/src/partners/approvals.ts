@@ -10,7 +10,7 @@ import { resolveFile } from '../storage.ts';
 import { EMAIL_RE, str } from './common.ts';
 import * as db from './db.ts';
 import { extractDraft, type Draft } from './extract.ts';
-import { linkProject, provisionApproval, approvalView as nexobotApproval, readRequest as nexobotRequest } from './nexobot.ts';
+import { ensureNexoColumns, linkProject, provisionApproval, approvalView as nexobotApproval, readRequest as nexobotRequest } from './nexobot.ts';
 import { notify } from './notify.ts';
 import type { PaymentInput } from './payments.ts';
 
@@ -63,6 +63,7 @@ sqlite.exec(`
   );
   CREATE INDEX IF NOT EXISTS scope_changes_project ON scope_changes(project_id, id);
 `);
+ensureNexoColumns();
 
 /**
  * Propuesta vinculada a un cliente que ya existe: al aprobarla desde el enlace no se le piden sus datos
