@@ -45,6 +45,49 @@ export function visibleProject(id: number, v: Viewer): db.Project {
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
+/** Palabras de un nombre, sin tildes, paréntesis ni mayúsculas: «Daniel (felipe Castro)» → daniel, felipe, castro. */
+const words = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9ñ]+/)
+    .filter((w) => w.length > 1);
+
+/**
+ * ¿La cuenta del portal es esta persona del proyecto? Coincide si todas las palabras del nombre más corto están en el
+ * otro («Felipe Castro» ↔ «Daniel (felipe Castro)»); un solo nombre debe ser el primero («Elismar» ↔ «Elismar Malave»).
+ * Si la cuenta no tiene nombre, se prueba con el correo («elismar.malave@…»).
+ */
+export function nameMatches(a: Pick<db.Account, 'name' | 'email'>, personName: string): boolean {
+  const p = words(personName);
+  const own = words(a.name || '');
+  const candidates = [own.length ? own : words(a.email.split('@')[0])];
+  return candidates.some((acc) => {
+    if (!acc.length || !p.length) return false;
+    const [short, long] = acc.length <= p.length ? [acc, p] : [p, acc];
+    // Un solo nombre tiene que ser el primero del otro; dos o más palabras pueden estar en cualquier orden.
+    return short.length === 1 ? short[0] === long[0] : short.every((w) => long.includes(w));
+  });
+}
+
+/**
+ * Liga cada persona del cliente del proyecto que aún no tiene cuenta con la cuenta del portal que le corresponde por
+ * nombre, solo si es inequívoco (una sola cuenta coincide con ella, esa cuenta coincide solo con ella y no está ligada
+ * a otra persona). Así sus tareas le aparecen aunque el nombre de la cuenta no sea idéntico al del plan.
+ */
+export function linkClientPeople<T extends { name: string; side: string; accountId?: unknown }>(people: T[], accounts: Pick<db.Account, 'id' | 'name' | 'email'>[]): T[] {
+  const taken = new Set(people.map((p) => Number(p.accountId)).filter(Boolean));
+  const loose = people.filter((p) => p.side === 'cliente' && !Number(p.accountId));
+  return people.map((p) => {
+    if (p.side !== 'cliente' || Number(p.accountId)) return p;
+    const hits = accounts.filter((a) => !taken.has(a.id) && nameMatches(a, p.name));
+    if (hits.length !== 1) return p;
+    const mine = loose.filter((x) => nameMatches(hits[0], x.name));
+    return mine.length === 1 ? { ...p, accountId: hits[0].id } : p;
+  });
+}
+
 /**
  * Persona del cliente limitada a sus tareas (el equipo del cliente en un proyecto compartido): ¿esta tarea es suya?
  * Lo es si la tiene como persona del cliente, por su nombre o por la persona del equipo del proyecto ligada a su cuenta.
@@ -56,13 +99,16 @@ export function accountOwnsTask(a: db.Account, t: db.Task, p?: db.Project | null
   if (!names.length) return false;
   if (a.name && names.includes(norm(a.name))) return true;
   const project = p ?? db.getProject(t.project_id);
-  let people: { name?: unknown; accountId?: unknown }[] = [];
+  let people: { name: string; side: string; accountId?: unknown }[] = [];
   try {
-    people = JSON.parse(project?.people || '[]');
+    people = (JSON.parse(project?.people || '[]') as { name?: unknown; side?: unknown; accountId?: unknown }[])
+      .filter((x) => typeof x?.name === 'string')
+      .map((x) => ({ name: String(x.name), side: String(x.side ?? ''), accountId: x.accountId }));
   } catch {
     people = [];
   }
-  return people.some((x) => x.accountId === a.id && typeof x.name === 'string' && names.includes(norm(x.name)));
+  if (project && a.client_id) people = linkClientPeople(people, db.listClientAccounts(a.client_id));
+  return people.some((x) => Number(x.accountId) === a.id && names.includes(norm(x.name)));
 }
 
 /** ¿Ve todo el proyecto, o solo sus tareas? */
