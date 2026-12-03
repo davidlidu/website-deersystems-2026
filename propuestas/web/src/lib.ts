@@ -408,6 +408,8 @@ export interface ProjectDetail extends ProjectSummary {
     error: string | null;
     liveAt: string | null;
     url: string | null;
+    /** Lo negociado en la propuesta: mensualidad pactada y permanencia. */
+    terms: NexoTerms | null;
   } | null;
   phases: { id: number; name: string }[];
   tasks: Task[];
@@ -722,6 +724,28 @@ export function accountSummary(s: Statement) {
 }
 
 /** Como en SmartBilling: "$ 2.500.000" en COP y "US$ 1.500,00" en USD. */
+/** Condiciones de Nexo Bot negociadas con la agencia para un cliente final. */
+export interface NexoTerms {
+  monthlyPrice: number | null;
+  commitmentMonths: number;
+}
+/** « · $350.000/mes pactado · permanencia de 6 meses (hasta el 16 may 2027)». */
+export function nexoTermsText(t: NexoTerms | null | undefined, liveAt?: string | null): string {
+  if (!t) return '';
+  const parts: string[] = [];
+  if (t.monthlyPrice !== null) parts.push(`$${t.monthlyPrice.toLocaleString('es-CO')}/mes pactado`);
+  if (t.commitmentMonths) {
+    let until = '';
+    if (liveAt) {
+      const d = new Date(liveAt);
+      d.setMonth(d.getMonth() + t.commitmentMonths);
+      until = ` (hasta el ${d.toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', year: 'numeric' })})`;
+    }
+    parts.push(`permanencia de ${t.commitmentMonths === 12 ? '1 año' : `${t.commitmentMonths} meses`}${until}`);
+  }
+  return parts.length ? ` · ${parts.join(' · ')}` : '';
+}
+
 export const formatMoney = (n: number, currency: Currency = 'COP') =>
   new Intl.NumberFormat('es-CO', { style: 'currency', currency, minimumFractionDigits: currency === 'USD' ? 2 : 0, maximumFractionDigits: currency === 'USD' ? 2 : 0 }).format(n || 0);
 

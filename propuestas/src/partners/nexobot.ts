@@ -42,10 +42,48 @@ export function ensureNexoColumns(): void {
     addColumn(t, 'nexobot_error', 'TEXT');
   }
   addColumn('projects', 'nexobot_live_at', 'TEXT');
+  // Condiciones negociadas en la propuesta (JSON): mensualidad pactada y permanencia.
+  addColumn('proposal_approvals', 'nexobot_terms', 'TEXT');
+  addColumn('projects', 'nexobot_terms', 'TEXT');
 }
 ensureNexoColumns();
 
+/** Condiciones negociadas con la agencia para este cliente final. */
+export interface NexoTerms {
+  /** Mensualidad pactada (COP); null = precio mayorista de su nivel. */
+  monthlyPrice: number | null;
+  /** Permanencia mínima en meses desde la salida en vivo (0 = sin permanencia). */
+  commitmentMonths: number;
+}
+const COMMITMENTS = [0, 3, 6, 12];
+function readTerms(raw: unknown): NexoTerms | null {
+  let r: Record<string, unknown> | null = null;
+  if (typeof raw === 'string') {
+    try {
+      r = JSON.parse(raw);
+    } catch {
+      r = null;
+    }
+  } else if (raw && typeof raw === 'object') r = raw as Record<string, unknown>;
+  if (!r) return null;
+  const rawPrice = r.monthlyPrice;
+  const price = rawPrice === null || rawPrice === undefined || rawPrice === '' ? NaN : Number(rawPrice);
+  const months = Number(r.commitmentMonths);
+  const t = {
+    monthlyPrice: Number.isFinite(price) && price >= 0 ? Math.round(price) : null,
+    commitmentMonths: COMMITMENTS.includes(months) ? months : 0,
+  };
+  return t.monthlyPrice === null && !t.commitmentMonths ? null : t;
+}
+
+/** « · $350.000/mes pactado · permanencia 6 meses» para avisos. */
+function termsText(t: NexoTerms | null): string {
+  if (!t) return '';
+  return [t.monthlyPrice !== null ? ` · $${t.monthlyPrice.toLocaleString('es-CO')}/mes pactado` : '', t.commitmentMonths ? ` · permanencia ${t.commitmentMonths} meses` : ''].join('');
+}
+
 interface NexoFields {
+  nexobot_terms: string | null;
   nexobot_plan: string | null;
   nexobot_end_client: string | null;
   nexobot_client_id: string | null;
@@ -76,7 +114,10 @@ export interface NexoAgency {
   id: string;
   name: string;
   tier: string;
+  tierLabel?: string;
   status: string;
+  /** Lo que la agencia paga hoy por cada plan (su nivel y sus condiciones). */
+  prices?: Record<NexobotPlan, number>;
 }
 
 export const listAgencies = async () => (await call<{ agencies: NexoAgency[] }>('GET', '/agencies')).agencies;
@@ -102,14 +143,14 @@ export const agencyOf = (clientId: number | null | undefined) =>
 // ───────── Al aprobar ─────────
 
 /** Lo que pide la propuesta (meta.aprobacion.nexobot): el plan y el cliente final. */
-export function readRequest(raw: unknown): { plan: NexobotPlan; endClient: string } | null {
-  const r = (raw && typeof raw === 'object' ? raw : null) as { plan?: unknown; endClient?: unknown } | null;
+export function readRequest(raw: unknown): { plan: NexobotPlan; endClient: string; terms: NexoTerms | null } | null {
+  const r = (raw && typeof raw === 'object' ? raw : null) as { plan?: unknown; endClient?: unknown; price?: unknown; commitmentMonths?: unknown } | null;
   if (!r || !isPlan(r.plan)) return null;
-  return { plan: r.plan, endClient: str(r.endClient, 80) };
+  return { plan: r.plan, endClient: str(r.endClient, 80), terms: readTerms({ monthlyPrice: r.price, commitmentMonths: r.commitmentMonths }) };
 }
 
 const approvalFields = (id: number) =>
-  sqlite.prepare('SELECT nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error FROM proposal_approvals WHERE id = ?').get(id) as unknown as
+  sqlite.prepare('SELECT nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error, nexobot_terms FROM proposal_approvals WHERE id = ?').get(id) as unknown as
     | NexoFields
     | undefined;
 const setApprovalFields = (id: number, f: Partial<NexoFields>) => {
@@ -117,7 +158,7 @@ const setApprovalFields = (id: number, f: Partial<NexoFields>) => {
 };
 
 /** Crea el cliente final en Nexo Bot (en implementación). Si falla, queda el motivo para reintentar. */
-async function createClient(ref: string, partnersClientId: number | null, plan: NexobotPlan, endClient: string) {
+async function createClient(ref: string, partnersClientId: number | null, plan: NexobotPlan, endClient: string, terms: NexoTerms | null) {
   const agencyId = agencyOf(partnersClientId);
   if (!agencyId) {
     const name = partnersClientId ? db.getClient(partnersClientId)?.name : null;
@@ -129,11 +170,18 @@ async function createClient(ref: string, partnersClientId: number | null, plan: 
     );
   }
   if (endClient.length < 2) throw new HttpError(400, 'Falta el nombre del cliente final.');
-  return call<{ id: string; name: string; agency: string; created: boolean }>('POST', '/clients', { agencyId, name: endClient, plan, ref });
+  return call<{ id: string; name: string; agency: string; created: boolean }>('POST', '/clients', {
+    agencyId,
+    name: endClient,
+    plan,
+    ref,
+    monthlyPrice: terms?.monthlyPrice ?? null,
+    commitmentMonths: terms?.commitmentMonths ?? 0,
+  });
 }
 
 /** La agencia aprobó: si la propuesta activa un plan de Nexo Bot, se crea el cliente final. Nunca rompe la aprobación. */
-export async function provisionApproval(approvalId: number, request: { plan: NexobotPlan; endClient: string } | null): Promise<void> {
+export async function provisionApproval(approvalId: number, request: { plan: NexobotPlan; endClient: string; terms: NexoTerms | null } | null): Promise<void> {
   const a = sqlite.prepare('SELECT proposal_id, client_id FROM proposal_approvals WHERE id = ?').get(approvalId) as
     | { proposal_id: number; client_id: number | null }
     | undefined;
@@ -142,11 +190,12 @@ export async function provisionApproval(approvalId: number, request: { plan: Nex
   const plan = request?.plan ?? (isPlan(current?.nexobot_plan) ? current.nexobot_plan : null);
   if (!plan) return;
   const endClient = request?.endClient || current?.nexobot_end_client || '';
-  setApprovalFields(approvalId, { nexobot_plan: plan, nexobot_end_client: endClient });
+  const terms = request ? request.terms : readTerms(current?.nexobot_terms);
+  setApprovalFields(approvalId, { nexobot_plan: plan, nexobot_end_client: endClient, nexobot_terms: terms ? JSON.stringify(terms) : null });
   const proposal = getProposal(a.proposal_id);
   const title = proposal?.title || proposal?.slug || 'la propuesta';
   try {
-    const r = await createClient(`partners-aprobacion-${approvalId}`, a.client_id, plan, endClient);
+    const r = await createClient(`partners-aprobacion-${approvalId}`, a.client_id, plan, endClient, terms);
     setApprovalFields(approvalId, { nexobot_client_id: r.id, nexobot_error: null });
     // Si el proyecto ya se creó, queda ligado también.
     sqlite.prepare('UPDATE projects SET nexobot_client_id = ?, nexobot_error = NULL WHERE id = (SELECT project_id FROM proposal_approvals WHERE id = ?)').run(r.id, approvalId);
@@ -154,7 +203,7 @@ export async function provisionApproval(approvalId: number, request: { plan: Nex
       actor: null,
       projectId: null,
       title: `Nexo Bot: ${r.name} quedó creado en ${r.agency}`,
-      body: `Plan ${NEXOBOT_PLANS[plan]}, en implementación: no se cobra hasta la salida en vivo.`,
+      body: `Plan ${NEXOBOT_PLANS[plan]}${termsText(terms)}, en implementación: no se cobra hasta la salida en vivo.`,
       path: `/propuestas/${a.proposal_id}/aprobar?aprobacion=${approvalId}`,
     });
   } catch (err) {
@@ -178,21 +227,28 @@ export function linkProject(approvalId: number, projectId: number): void {
   const p = projectFields(projectId);
   if (p?.nexobot_client_id) return;
   sqlite
-    .prepare('UPDATE projects SET nexobot_plan = ?, nexobot_end_client = ?, nexobot_client_id = ?, nexobot_error = ? WHERE id = ?')
-    .run(f.nexobot_plan, f.nexobot_end_client, f.nexobot_client_id, f.nexobot_error, projectId);
+    .prepare('UPDATE projects SET nexobot_plan = ?, nexobot_end_client = ?, nexobot_client_id = ?, nexobot_error = ?, nexobot_terms = ? WHERE id = ?')
+    .run(f.nexobot_plan, f.nexobot_end_client, f.nexobot_client_id, f.nexobot_error, f.nexobot_terms, projectId);
 }
 
 /** Para la pantalla de la aprobación. */
 export function approvalView(approvalId: number) {
   const f = approvalFields(approvalId);
   if (!f?.nexobot_plan) return null;
-  return { plan: f.nexobot_plan, planName: NEXOBOT_PLANS[f.nexobot_plan as NexobotPlan] ?? f.nexobot_plan, endClient: f.nexobot_end_client ?? '', clientId: f.nexobot_client_id, error: f.nexobot_error };
+  return {
+    plan: f.nexobot_plan,
+    planName: NEXOBOT_PLANS[f.nexobot_plan as NexobotPlan] ?? f.nexobot_plan,
+    endClient: f.nexobot_end_client ?? '',
+    clientId: f.nexobot_client_id,
+    error: f.nexobot_error,
+    terms: readTerms(f.nexobot_terms),
+  };
 }
 
 // ───────── Proyecto: salida en vivo ─────────
 
 const projectFields = (id: number) =>
-  sqlite.prepare('SELECT client_id, nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error, nexobot_live_at FROM projects WHERE id = ?').get(id) as unknown as
+  sqlite.prepare('SELECT client_id, nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error, nexobot_live_at, nexobot_terms FROM projects WHERE id = ?').get(id) as unknown as
     | (NexoFields & { client_id: number; nexobot_live_at: string | null })
     | undefined;
 
@@ -206,6 +262,7 @@ export function projectView(id: number) {
     clientId: f.nexobot_client_id,
     error: f.nexobot_error,
     liveAt: f.nexobot_live_at,
+    terms: readTerms(f.nexobot_terms),
     url: f.nexobot_client_id ? BASE : null,
   };
 }
@@ -214,7 +271,7 @@ async function createForProject(projectId: number): Promise<void> {
   const f = projectFields(projectId);
   if (!f?.nexobot_plan || f.nexobot_client_id) return;
   try {
-    const r = await createClient(`partners-proyecto-${projectId}`, f.client_id, f.nexobot_plan as NexobotPlan, f.nexobot_end_client ?? '');
+    const r = await createClient(`partners-proyecto-${projectId}`, f.client_id, f.nexobot_plan as NexobotPlan, f.nexobot_end_client ?? '', readTerms(f.nexobot_terms));
     sqlite.prepare('UPDATE projects SET nexobot_client_id = ?, nexobot_error = NULL WHERE id = ?').run(r.id, projectId);
   } catch (err) {
     sqlite.prepare('UPDATE projects SET nexobot_error = ? WHERE id = ?').run((err as Error).message, projectId);

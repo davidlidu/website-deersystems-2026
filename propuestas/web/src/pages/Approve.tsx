@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, draftBody, durationLabel, durationOptions, emptyDraft, formatDateTime, money, today, useApi, useLocation, usd, type PaymentDraft, type ProjectPerson, type Side, type TeamMember } from '../lib';
+import { api, draftBody, durationLabel, durationOptions, emptyDraft, formatDateTime, money, today, useApi, useLocation, usd, type PaymentDraft, type ProjectPerson, type Side, type TeamMember, nexoTermsText, type NexoTerms } from '../lib';
 import { ErrorBox, Link, Loading, MoneyInput, PageHead, SecretBox, useAction, useToast } from '../ui';
 import type { ClientApproval, ProposalRow } from './Proposals';
 import { DraftHead, DraftRow, patchDrafts, withPercents } from './project/Payments';
@@ -68,6 +68,7 @@ interface NexoApproval {
   endClient: string;
   clientId: string | null;
   error: string | null;
+  terms: NexoTerms | null;
 }
 interface ClientRow {
   id: number;
@@ -783,7 +784,8 @@ export function ApprovePage({ proposalId }: { proposalId: number }) {
         <div className={`callout${nexo.clientId ? '' : ' callout--warn'}`}>
           {nexo.clientId ? (
             <span>
-              <strong>Nexo Bot:</strong> {nexo.endClient} quedó creado en la cuenta de la agencia con el plan {nexo.planName}, en implementación. La mensualidad empieza
+              <strong>Nexo Bot:</strong> {nexo.endClient} quedó creado en la cuenta de la agencia con el plan {nexo.planName}
+              {nexoTermsText(nexo.terms)}, en implementación. La mensualidad empieza
               cuando completes la tarea de salida en vivo del proyecto (o con «Salida en vivo» en el proyecto).
             </span>
           ) : (

@@ -72,6 +72,10 @@ export interface TemplateData {
   timeline?: string;
   /** Nexo Bot para agencias: al aprobar, se crea el cliente final en la agencia con este plan. */
   nexobotPlan?: NexoPlan;
+  /** Mensualidad pactada con la agencia (Nexo Bot la cobra en lugar del precio de su nivel). */
+  nexobotPrice?: number;
+  /** Permanencia mínima en meses desde la salida en vivo. */
+  nexobotCommitment?: number;
 }
 
 type NexoPlan = 'starter' | 'premium' | 'advance';
@@ -84,20 +88,75 @@ const NEXO_PLANS: Record<NexoPlan, { label: string; price: number; summary: stri
 /** Precio de agencia por defecto: nivel Partner (30% sobre la lista), redondeado a miles. */
 const agencyPrice = (p: NexoPlan) => Math.round((NEXO_PLANS[p].price * 0.7) / 1000) * 1000;
 
-/** La mensualidad del plan en la propuesta: el primer ítem mensual toma el plan y el precio de agencia elegidos. */
-function withNexoPlan(d: TemplateData, plan: NexoPlan, monthly: number): TemplateData {
-  let done = false;
-  const items = d.items.map((it) => {
-    if (done || it.billing !== 'mensual' || it.optional) return it;
-    done = true;
-    return {
-      ...it,
-      name: `Plan ${NEXO_PLANS[plan].label} de Nexo Bot (precio de agencia)`,
-      description: `${NEXO_PLANS[plan].summary}. Se cobra desde la salida en vivo, en la cuenta mensual de la agencia.`,
-      price: monthly,
-    };
+export const COMMITMENTS = [0, 3, 6, 12] as const;
+const commitmentLabel = (m: number) => (m === 0 ? 'Sin permanencia' : m === 12 ? '1 año' : `${m} meses`);
+
+/** Lo negociado con la agencia para este cliente final. */
+interface NexoDeal {
+  plan: NexoPlan;
+  monthly: number;
+  /** true = la mensualidad es un precio pactado: Nexo Bot la cobra así, no con el precio de su nivel. */
+  fixedPrice: boolean;
+  /** null = implementación sin costo. */
+  implementation: number | null;
+  commitment: number;
+  /** Condición especial que se agrega a los términos. */
+  special: string;
+}
+
+/**
+ * Aplica lo negociado a la propuesta: plan y mensualidad en el primer ítem mensual, la implementación (con su valor o
+ * sin costo) en el primer pago único, y la permanencia y la condición especial en los términos.
+ */
+function withNexoPlan(d: TemplateData, deal: NexoDeal): TemplateData {
+  const { plan, monthly, implementation, commitment } = deal;
+  const commitText = commitment ? ` Permanencia mínima de ${commitmentLabel(commitment)} desde la salida en vivo.` : '';
+  let monthDone = false;
+  let implDone = false;
+  let freeImpl: Item | null = null;
+  const items = d.items.flatMap((it): Item[] => {
+    if (!monthDone && it.billing === 'mensual' && !it.optional) {
+      monthDone = true;
+      return [
+        {
+          ...it,
+          name: `Plan ${NEXO_PLANS[plan].label} de Nexo Bot (precio de agencia)`,
+          description: `${NEXO_PLANS[plan].summary}. Se cobra desde la salida en vivo, en la cuenta mensual de la agencia.${commitText}`,
+          price: monthly,
+        },
+      ];
+    }
+    if (!implDone && it.billing === 'unico' && !it.optional) {
+      implDone = true;
+      if (implementation === null) {
+        freeImpl = it;
+        return [];
+      }
+      return [{ ...it, price: implementation }];
+    }
+    return [it];
   });
-  return { ...d, nexobotPlan: plan, items };
+  const impl = freeImpl as Item | null;
+  const includes = impl ? [`${impl.name} sin costo${impl.details.length ? `: ${impl.details.join('; ').toLowerCase()}` : ''}`, ...d.includes] : d.includes;
+  // Lo negociado va primero: la propuesta muestra solo los primeros términos.
+  const terms = [
+    ...(deal.special.trim() ? [deal.special.trim()] : []),
+    ...(commitment
+      ? [
+          `Permanencia mínima de ${commitmentLabel(commitment)} contados desde la salida en vivo. Si la agencia cancela antes, se cobran las mensualidades que falten para completarla.`,
+        ]
+      : []),
+    ...d.terms.map((t) => (impl && /implementaci[oó]n se paga/i.test(t) ? 'La implementación no tiene costo: arranca al aprobar la propuesta.' : t)),
+  ];
+  return {
+    ...d,
+    nexobotPlan: plan,
+    nexobotPrice: deal.fixedPrice ? monthly : undefined,
+    nexobotCommitment: commitment || undefined,
+    items,
+    includes,
+    terms,
+  };
 }
 
 interface Template {
@@ -841,18 +900,38 @@ function PublishDialog({
     if (c) setClientId((v) => v || String(c.id));
   }, [clients.data, request]);
   const [slug, setSlug] = useState('');
-  // Nexo Bot: el plan del cliente final y la mensualidad de agencia que se le muestra a la agencia.
+  // Nexo Bot: lo negociado con la agencia (plan, mensualidad, implementación, permanencia).
   const nexo = template.data.nexobotPlan;
   const [plan, setPlan] = useState<NexoPlan>(nexo ?? 'starter');
-  const templateMonthly = template.data.items.find((i) => i.billing === 'mensual' && !i.optional)?.price;
-  const [monthly, setMonthly] = useState(String(nexo && templateMonthly ? templateMonthly : agencyPrice(nexo ?? 'starter')));
+  const templateImpl = template.data.items.find((i) => i.billing === 'unico' && !i.optional)?.price ?? 0;
+  const [monthly, setMonthly] = useState('');
+  const [implMode, setImplMode] = useState<'cobrar' | 'gratis'>('cobrar');
+  const [implPrice, setImplPrice] = useState(String(templateImpl));
+  const [commitment, setCommitment] = useState(0);
+  const [special, setSpecial] = useState('');
+  const agencies = useApi<{ configured: boolean; agencies: { id: string; tier: string; tierLabel?: string; prices?: Record<NexoPlan, number> }[] }>(nexo ? 'nexobot/agencies' : null);
   const [done, setDone] = useState<ProposalRow | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const { busy, run } = useAction();
   const toast = useToast();
-  const base = { ...template.data, agency, endClient };
-  const data = nexo ? withNexoPlan(base, plan, Math.max(0, Math.round(Number(monthly) || 0))) : base;
   const chosenClient = clients.data?.find((x) => String(x.id) === clientId);
+  // Precio que la agencia paga hoy por el plan en Nexo Bot (su nivel); sin agencia ligada, el del nivel Partner.
+  const chosenAgency = agencies.data?.agencies.find((a) => a.id === chosenClient?.nexobot_agency_id);
+  const levelPrice = chosenAgency?.prices?.[plan] ?? agencyPrice(plan);
+  const levelName = chosenAgency?.tierLabel ?? 'Partner';
+  const monthlyValue = monthly === '' ? levelPrice : Math.max(0, Math.round(Number(monthly) || 0));
+  const fixedPrice = monthly !== '' && monthlyValue !== levelPrice;
+  const base = { ...template.data, agency, endClient };
+  const data = nexo
+    ? withNexoPlan(base, {
+        plan,
+        monthly: monthlyValue,
+        fixedPrice,
+        implementation: implMode === 'gratis' ? null : Math.max(0, Math.round(Number(implPrice) || 0)),
+        commitment,
+        special,
+      })
+    : base;
   const nexoProblem = !nexo
     ? ''
     : !endClient.trim()
@@ -924,9 +1003,8 @@ function PublishDialog({
               <select
                 value={plan}
                 onChange={(e) => {
-                  const p = e.target.value as NexoPlan;
-                  setPlan(p);
-                  setMonthly(String(agencyPrice(p)));
+                  setPlan(e.target.value as NexoPlan);
+                  setMonthly('');
                 }}
               >
                 {(Object.keys(NEXO_PLANS) as NexoPlan[]).map((p) => (
@@ -937,8 +1015,38 @@ function PublishDialog({
               </select>
             </Field>
             <Field label="Mensualidad para la agencia (COP)">
-              <input inputMode="numeric" value={monthly} onChange={(e) => setMonthly(e.target.value.replace(/\D/g, ''))} />
+              <input
+                inputMode="numeric"
+                value={monthly === '' ? String(levelPrice) : monthly}
+                onChange={(e) => setMonthly(e.target.value.replace(/\D/g, ''))}
+              />
             </Field>
+            <Field label="Implementación">
+              <select value={implMode} onChange={(e) => setImplMode(e.target.value as 'cobrar' | 'gratis')}>
+                <option value="cobrar">Se cobra</option>
+                <option value="gratis">Sin costo (incluida)</option>
+              </select>
+            </Field>
+            {implMode === 'cobrar' ? (
+              <Field label="Valor de la implementación (COP)">
+                <input inputMode="numeric" value={implPrice} onChange={(e) => setImplPrice(e.target.value.replace(/\D/g, ''))} />
+              </Field>
+            ) : null}
+            <Field label="Permanencia mínima">
+              <select value={commitment} onChange={(e) => setCommitment(Number(e.target.value))}>
+                {COMMITMENTS.map((m) => (
+                  <option key={m} value={m}>
+                    {commitmentLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <label className="field field--wide">
+              <span className="field__label">Condición especial (opcional, va en los términos)</span>
+              <span className="input">
+                <input value={special} maxLength={300} onChange={(e) => setSpecial(e.target.value)} placeholder="Ej.: los 2 primeros meses al 50%" />
+              </span>
+            </label>
           </>
         )}
         <label className="field field--wide">
@@ -952,8 +1060,11 @@ function PublishDialog({
       {nexo ? (
         <p className="hint">
           Cuando la agencia apruebe, {endClient.trim() || 'el cliente final'} se crea en su cuenta de Nexo Bot con el plan {NEXO_PLANS[plan].label}, en implementación: la
-          mensualidad empieza a correr en la salida en vivo del proyecto. La mensualidad sugerida es el precio de agencia Partner (30% menos que la lista); ajústala si la agencia
-          tiene otras condiciones.
+          mensualidad empieza a correr en la salida en vivo del proyecto.{' '}
+          {fixedPrice
+            ? `Precio pactado: Nexo Bot le cobrará ${money(monthlyValue, 'COP')} al mes por este cliente, en lugar de ${money(levelPrice, 'COP')} de su nivel ${levelName}.`
+            : `La mensualidad es la de su nivel ${levelName} en Nexo Bot; cámbiala si negociaste otro precio y quedará fijo para este cliente.`}
+          {commitment ? ` La permanencia de ${commitmentLabel(commitment)} queda en los términos y en Nexo Bot, contada desde la salida en vivo.` : ''}
         </p>
       ) : (
         <p className="hint">Se publica con los valores de la plantilla. Para cambiar ítems o precios solo para este cliente, duplica la plantilla y edítala.</p>

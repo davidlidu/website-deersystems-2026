@@ -15,6 +15,7 @@ import {
   type Task,
   type TaskStatus,
   type TeamMember,
+  nexoTermsText,
 } from '../lib';
 import { ErrorBox, Link, Loading, Markdown, PageHead, ProgressBar, useAction, useToast } from '../ui';
 import { ActivityFeed } from './project/Activity';
@@ -746,7 +747,8 @@ function NexoBotBanner({ projectId, nexo, onChanged }: { projectId: number; nexo
   return (
     <div className={`callout${nexo.error ? ' callout--warn' : ''}`}>
       <span>
-        <strong>Nexo Bot · {nexo.endClient || 'cliente final'}</strong> · plan {nexo.planName} ·{' '}
+        <strong>Nexo Bot · {nexo.endClient || 'cliente final'}</strong> · plan {nexo.planName}
+        {nexoTermsText(nexo.terms, nexo.liveAt)} ·{' '}
         {nexo.liveAt
           ? `en vivo desde el ${new Date(nexo.liveAt).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' })}: se cobra en la cuenta mensual de la agencia.`
           : nexo.clientId
