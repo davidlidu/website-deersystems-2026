@@ -138,7 +138,7 @@ def norm(s):
 # --------------------------------------------------------------------------
 def construir(c):
     meta = c.get("meta") or {}
-    global MONEDA, ETIQ
+    global MONEDA, ETIQ, ANIO
     et = meta.get("etiqueta")
     if et:
         ETIQ = ETIQUETAS.get(norm(et))
@@ -146,6 +146,8 @@ def construir(c):
     else:
         ETIQ = "Fase" if meta.get("combinables") is True else "Opción"
     MONEDA = str(meta.get("moneda", "COP")).upper()
+    anio = re.search(r"\b(20\d\d)\b", str(meta.get("fecha", "")))
+    ANIO = int(anio.group(1)) if anio else None
     if MONEDA not in ("COP", "USD"): err("meta.moneda debe ser 'COP' o 'USD'.")
     for k in ("cliente", "nro", "tipo", "titulo", "fecha"):
         if not str(meta.get(k, "")).strip(): err(f"meta.{k} es obligatorio.")
@@ -176,7 +178,9 @@ def construir(c):
     if any(s.get("role") == "pagos" for s in slides):
         err("No incluyas 'pagos' en slides: defínelo en meta.pagos y el generador arma la diapositiva.")
     slides = [s for s in slides if s.get("role") != "pagos"]
-    if meta.get("pagos"):
+    # Con un solo pago (pago único) no hay diapositiva "Plan de pagos": una tabla de una fila no aporta.
+    con_plan = n_pagos(meta.get("pagos")) > 1
+    if con_plan:
         inv = next((i for i, s in enumerate(slides) if s.get("role") == "inversion"), None)
         if inv is not None: slides.insert(inv + 1, {"role": "pagos"})
     if any(s.get("role") == "medios" for s in slides):
@@ -201,7 +205,7 @@ def construir(c):
             esperado += [base] * n
         else:
             esperado.append(base)
-            if base == "inversion" and meta.get("pagos"): esperado.append("pagos")
+            if base == "inversion" and con_plan: esperado.append("pagos")
             if base == "inversion": esperado.append("medios")
     if roles != esperado:
         err("Estructura incorrecta.\n      Esperado: " + " → ".join(esperado) +
@@ -399,6 +403,37 @@ def cop(n):
     return f"${int(round(n)):,}".replace(",", ".")
 def pct_txt(x): return (str(int(x)) if float(x).is_integer() else f"{x:.1f}".replace(".", ",")) + "%"
 def fecha_es(d): return f"{d.day} de {MESES[d.month - 1]} de {d.year}"
+DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+ANIO = None   # año de meta.fecha: en el pago único la fecha se escribe sin año si es el mismo
+def dia_es(d):
+    """'viernes 11 de diciembre' (con el año si no es el de la propuesta)."""
+    t = f"{DIAS[d.weekday()]} {d.day} de {MESES[d.month - 1]}"
+    return t if d.year == ANIO else f"{t} de {d.year}"
+
+def n_pagos(pg):
+    """Cuántos pagos define meta.pagos (0 si no hay o no se puede saber)."""
+    if not isinstance(pg, dict): return 0
+    if "plan" in pg: return len(pg.get("plan") or [])
+    try: return (1 if float(pg.get("abono", 0) or 0) else 0) + int(pg.get("cuotas", 0) or 0)
+    except (TypeError, ValueError): return 0
+
+def pct_num(v):
+    """'16,67%' -> 16.67 · '100%' -> 100.0 · sin número -> None"""
+    m = re.search(r"\d+(?:[.,]\d+)?", str(v or ""))
+    return float(m.group().replace(",", ".")) if m else None
+
+def coincide(texto, filas, resumen):
+    """¿La forma de pago escrita en el cierre dice lo mismo que el plan de pagos?"""
+    t = norm(texto)
+    if t == norm(resumen): return True
+    esperados = [round(p, 2) for _, _, p in filas]
+    pcts = [round(pct_num(x), 2) for x in re.findall(r"\d+(?:[.,]\d+)?\s*%", str(texto))]
+    unico = "unico" in t or "un solo pago" in t or "de contado" in t
+    if unico and len(filas) != 1: return False
+    if not pcts: return True                # texto sin porcentajes (p. ej. "Pago único", "Según el plan de pagos")
+    if pcts == esperados: return True
+    resto = len(esperados) - len(pcts)      # "Abono 30% + 4 pagos semanales"
+    return resto > 0 and pcts == esperados[:len(pcts)] and bool(re.search(rf"\b{resto}\s+(pagos|cuotas)\b", t))
 
 def sumar_meses(d, n):
     m = d.month - 1 + n; y = d.year + m // 12; m = m % 12 + 1
@@ -435,6 +470,9 @@ def plan_pagos(pg):
     if not 1 <= n <= 12: err("meta.pagos.cuotas debe estar entre 1 y 12."); return [], "", "", []
     nombre, plural, dias = PERIODOS[per]
     inicio = iso(pg["inicio"], "meta.pagos.inicio") if pg.get("inicio") else None
+    if not abono and n == 1:   # pago único: en la fecha de inicio (o al aprobar)
+        return ([(fecha_es(inicio) if inicio else "Al aprobar", "Pago único", 100.0)], "Pago único",
+                pg.get("titulo") or "Tu inversión en un solo pago.", [inicio.isoformat() if inicio else None])
     filas = []
     if abono:
         filas.append((fecha_es(inicio) if inicio else "Al aprobar", "Abono inicial", abono))
@@ -547,14 +585,30 @@ def aplicar_precios(slides, meta, opciones, ids, precios):
         s["summary"] = nuevo
 
     # ---- plan de pagos ----
+    # De dónde sale la forma de pago: meta.pagos; si no, inversion.payment escrita a mano; si no, 50/50.
     pg = meta.get("pagos")
+    pay_inv = next((s["payment"]["steps"] for s in get("inversion") if (s.get("payment") or {}).get("steps")), None)
+    unico = None   # pago único de meta.pagos: cuándo, ya legible
     if pg:
+        origen = "meta.pagos"
         filas, resumen, titulo, fechas = plan_pagos(pg)
         if ERR: return
         total_pct = round(sum(p for _, _, p in filas), 2)
         if abs(total_pct - 100) > 0.01: err(f"meta.pagos: los porcentajes suman {total_pct}% y deben sumar 100%."); return
-        if not 2 <= len(filas) <= 12: err("meta.pagos: entre 2 y 12 pagos."); return
+        if not 1 <= len(filas) <= 12: err("meta.pagos: entre 1 y 12 pagos."); return
+        if len(filas) == 1:
+            d = datetime.date.fromisoformat(fechas[0]) if fechas and fechas[0] else None
+            unico = dia_es(d) if d else filas[0][0]
+            filas = [(unico, filas[0][1], filas[0][2])]
+            resumen = f"Pago único · {unico}"
+    elif pay_inv:
+        # La tarjeta "Cómo se paga" escrita a mano es el plan de pagos real (validar ya comprobó que suma 100%).
+        origen = "inversion.payment"
+        filas = [(str(x.get("label", "")).strip(), str(x.get("label", "")).strip(), pct_num(x.get("value")) or 0.0) for x in pay_inv]
+        resumen = " · ".join(f"{str(x.get('value', '')).strip()} {str(x.get('label', '')).strip()}".strip() for x in pay_inv)
+        titulo, fechas = "", [None] * len(filas)
     else:
+        origen = "el 50/50 por defecto (no hay meta.pagos ni inversion.payment)"
         filas = [("Al aprobar", "Anticipo", 50.0), ("Antes de la entrega final", "Contra entrega", 50.0)]
         resumen, titulo, fechas = "50% anticipo · 50% contra entrega", "", [None, None]
     montos = {op: repartir(finales[op], [p for _, _, p in filas]) for op in ops if op in finales}
@@ -568,7 +622,9 @@ def aplicar_precios(slides, meta, opciones, ids, precios):
         return " · ".join(f"{op}: {cop(m[j])}" for op, m in montos.items())
     for s in get("inversion"):
         if s.get("payment") and not pg: continue      # forma de pago escrita a mano (sin meta.pagos)
-        if len(filas) <= 3:
+        if unico is not None:
+            steps = [{"value": "100%", "label": unico, "text": f"Pago único de {valores(0)}."}]
+        elif len(filas) <= 3:
             steps = [{"value": pct_txt(p), "label": c, "text": f"{w}. {valores(j)}."} for j, (w, c, p) in enumerate(filas)]
         else:
             ab = filas[0] if filas[0][1] == "Abono inicial" else None
@@ -611,7 +667,13 @@ def aplicar_precios(slides, meta, opciones, ids, precios):
         rows = s.get("summary", [])
         k = next((i for i, (lab, _) in enumerate(rows) if "pago" in norm(lab) and "medio" not in norm(lab)), None)
         if k is None: rows.append(["Forma de pago", resumen])
-        else: rows[k][1] = resumen
+        else:   # escrita a mano: se respeta, pero no puede contradecir el plan de pagos
+            v = rows[k][1]
+            texto = v.get("value", "") if isinstance(v, dict) else str(v)
+            if not coincide(texto, filas, resumen):
+                err(f"Cierre: la fila '{rows[k][0]}' dice «{texto}», pero la forma de pago de {origen} es «{resumen}». "
+                    "Corrige una de las dos para que la propuesta no se contradiga.")
+                return
         if not any("medio" in norm(lab) for lab, _ in rows):
             rows.append(["Medios de pago", MEDIOS_PAGO["resumen"]])
 

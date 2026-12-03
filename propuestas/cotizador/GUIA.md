@@ -15,7 +15,7 @@ Revisa la solicitud contra esta lista. Todo lo que falte o sea ambiguo se pregun
 | Precio | No hay precio, o no hay tarifa y horas para calcularlo. |
 | Horas por actividad | El usuario no las dio. Propón un reparto y pide confirmación; no lo inventes en silencio. |
 | Plazo de entrega | No se mencionó cuántas semanas o días toma. |
-| Forma de pago | No se dijo. Ofrece 50/50 como recomendada, o abono y cuotas. |
+| Forma de pago | No se dijo. Ofrece 50/50 como recomendada, pago único en una fecha, o abono y cuotas. |
 | Descuento | Se menciona una rebaja sin porcentaje, valor o motivo. |
 | No incluido | No está claro qué queda por fuera (dominio, hosting, textos, fotos, pasarela, plantillas de pago…). |
 | Nombre de la propuesta | Si el usuario quiere aprobar el nombre: ofrece 2 o 3 opciones (ver "Nombre de la propuesta"). |
@@ -61,7 +61,7 @@ El menú los pone el generador, cortos y con gancho: Bienvenida, El reto, Las fa
 1. Escribes **solo** `contenido.json` con el contenido del cliente (esquema abajo).
 2. Ejecutas `generar_propuesta.py`. El generador:
    - pone el tipo de cada diapositiva según su `role`;
-   - agrega siempre lo fijo: ficha de portada, eslogan, **trayectoria**, contacto (David Lidueñas Gil · CEO · ceo@deersystems.net), botones del cierre, forma de pago 50/50 por defecto, **medios de pago** (siempre, en COP y en USD) y las etiquetas SEO para compartir el enlace;
+   - agrega siempre lo fijo: ficha de portada, eslogan, **trayectoria**, contacto (David Lidueñas Gil · CEO · ceo@deersystems.net), botones del cierre, la fila "Forma de pago" del cierre (50/50 solo si no hay `meta.pagos` ni `inversion.payment`), **medios de pago** (siempre, en COP y en USD) y las etiquetas SEO para compartir el enlace;
    - incrusta en `meta.aprobacion` las opciones, los precios finales y cada pago del plan, para que DeerSystems Partners los lea exactos cuando el cliente aprueba desde el enlace;
    - aplica los **descuentos** (precio tachado, precio final destacado y porcentaje) y arma el **plan de pagos** con los valores de cada pago;
    - **valida** estructura, horas, precios y redacción. Si algo falla, no genera nada y lista los errores.
@@ -129,12 +129,12 @@ El generador exige este orden exacto (`role` de cada diapositiva). **La trayecto
 | 5 | `detalle` | Siempre; **uno por opción** | Actividades derivadas del alcance, con su **Fase** del cronograma y sus horas, total y precio. |
 | 6 | `comparativo` | Obligatorio si hay 2+ opciones; opcional con una (p. ej. escenarios) | Tabla ancha + `callout`. |
 | 7 | `inversion` | Siempre | Un plan por opción con desglose y notas. Nunca solo el precio. La tarjeta "Cómo se paga" la arma el generador con los valores. |
-| 7b | `pagos` | Automática si hay `meta.pagos` | **Plan de pagos**: tabla con abono y cada pago (por semana o por fecha), porcentaje y valor por opción. No la escribas. |
+| 7b | `pagos` | Automática si `meta.pagos` tiene 2 o más pagos | **Plan de pagos**: tabla con abono y cada pago (por semana o por fecha), porcentaje y valor por opción. No la escribas. |
 | 7c | `medios` | Automática, siempre (COP y USD) | **Medios de pago**: Bancolombia, Nequi, llave Bre-B y el QR. No la escribas. |
 | 8 | `cronograma` | Siempre | 3 a 6 pasos, cada uno con `when` (semana o día) y `hours`. |
 | 9 | `requisitos` | Siempre | Lo que necesitamos del cliente + no incluido. |
 | 10 | `trayectoria` | Automática | La agrega el generador. |
-| 11 | `cierre` | Siempre | Resumen con todos los precios y la forma de pago. |
+| 11 | `cierre` | Siempre | Resumen con todos los precios. La fila "Forma de pago" la agrega el generador; si la escribes, debe coincidir con el plan de pagos. |
 
 ### Coherencia alcance → detalle → cronograma (la valida el generador)
 
@@ -182,7 +182,7 @@ Campos por `role` (copia la forma de `ejemplos/*.json`):
 | `alcance` | `title`, `cards: [{title, items[]}]` (el antetítulo es siempre "Qué incluye") |
 | `detalle` | `option` (si hay opciones), `eyebrow`, `title`, `columns: ["Actividad", "Fase", "Horas"]`, `rows`, `total: ["Total horas", "", "15 h"]`, `aside: {eyebrow, figure, unit, text, note?: {label, warn?, text}}` |
 | `comparativo` | `eyebrow`, `title`, `columns`, `rows`, `total`, `callout: {eyebrow, text}` |
-| `inversion` | `eyebrow`, `title`, `plans: [{name, price, unit, items[]}]`, `payment?` (por defecto 50/50), `notes: {heading, items[]}` |
+| `inversion` | `eyebrow`, `title`, `plans: [{name, price, unit, items[]}]`, `payment?` (sin `meta.pagos`: es el plan de pagos real; sin ninguno de los dos, 50/50), `notes: {heading, items[]}` |
 | `cronograma` | `eyebrow`, `title`, `steps: [{when, title, text, hours}]`, `callout: {eyebrow, text}` |
 | `requisitos` | `eyebrow`, `title`, `left: {heading, items[]}`, `right: {heading, out: true, items[]}` |
 | `cierre` | `eyebrow`, `title`, `summary: [[etiqueta, valor]]`, `cta?` |
@@ -204,15 +204,24 @@ Cualquier diapositiva admite `tags` (máx. 3, 1 a 4 palabras) y `menu` (texto en
 
 ### Plan de pagos
 
-Cuando el pago se divide en más de "50% anticipo · 50% contra entrega", usa `meta.pagos`. El generador agrega la diapositiva **Plan de pagos** después de la inversión, llena la tarjeta "Cómo se paga" y la fila "Forma de pago" del cierre. **No escribas `inversion.payment`** cuando uses `meta.pagos`.
+Cuando el pago no es "50% anticipo · 50% contra entrega", usa `meta.pagos`. El generador llena la tarjeta "Cómo se paga" y la fila "Forma de pago" del cierre y, con 2 o más pagos, agrega la diapositiva **Plan de pagos** después de la inversión. **No escribas `inversion.payment`** cuando uses `meta.pagos`.
+
+- **Pago único:** `{"plan": [{"concepto": "Pago único", "porcentaje": 100, "fecha": "2026-12-11"}]}` (o `"cuando": "Al entregar"` en vez de `fecha`). También vale `{"abono": 0, "cuotas": 1, "inicio": "2026-12-11"}`.
+  - La tarjeta "Cómo se paga" muestra "100%", la fecha ("viernes 11 de diciembre") o el `cuando`, y "Pago único de $X COP" con el precio final (con descuento).
+  - El cierre dice "Forma de pago: Pago único · viernes 11 de diciembre" y `meta.aprobacion.pagos` lleva ese único pago con su fecha y su valor.
+  - No hay diapositiva "Plan de pagos": con una sola fila no aporta.
+  - Ejemplo completo: `ejemplos/pago_unico.json`.
+
+> Para un solo pago en una fecha, usa `meta.pagos` con un plan de un pago; no escribas `inversion.payment`.
 
 - **Cuotas iguales:** `{"abono": 30, "cuotas": 4, "periodo": "semana" | "quincena" | "mes", "inicio": "2026-10-20", "nota": "…"}`.
   - `abono` es opcional (0 = sin abono). Va "Al aprobar" o en la fecha de `inicio`.
   - Sin `inicio`, los pagos se nombran "Semana 1", "Semana 2"…; con `inicio` se calculan fechas reales.
 - **Pagos libres:** `{"plan": [{"concepto": "Abono inicial", "porcentaje": 40, "fecha": "2026-10-20"}, {"concepto": "Segundo pago", "porcentaje": 30, "cuando": "Al entregar el diseño"}, …], "nota": "…"}`. Cada pago con `fecha` (AAAA-MM-DD) o `cuando` (texto).
-- Los porcentajes deben sumar 100%, entre 2 y 12 pagos. Los valores salen del precio final (con descuento) y se redondean a $1.000 o $100; el último pago absorbe la diferencia para que el total cuadre exacto.
+- Los porcentajes deben sumar 100%, entre 1 y 12 pagos. Los valores salen del precio final (con descuento) y se redondean a $1.000 o $100; el último pago absorbe la diferencia para que el total cuadre exacto.
 - **Sobre el total (varias opciones o fases):** agrega `"sobreTotal": true` a `meta.pagos`. La tarjeta "Cómo se paga" y el plan de pagos muestran un solo valor por pago, calculado sobre la suma de todas las opciones, en lugar de una columna por opción. Útil cuando las fases se aprueban juntas y el abono va sobre el total.
-- Sin `meta.pagos`, la forma de pago es 50/50 y la tarjeta muestra el valor de cada pago.
+- Sin `meta.pagos`, si escribiste `inversion.payment` (sus `steps` suman 100%), esa es la forma de pago real: el cierre la repite (p. ej. "100% el viernes 11 de diciembre") y `meta.aprobacion.pagos` sale de ella, con los valores sobre el precio final. El 50/50 solo se aplica cuando no hay ni `meta.pagos` ni `inversion.payment`; entonces la tarjeta muestra el valor de cada pago.
+- **Fila "Forma de pago" del cierre:** si no la escribes, el generador la agrega (una sola). Si la escribes, se respeta tal cual, pero debe decir lo mismo que `meta.pagos`, `inversion.payment` o el 50/50; si se contradicen, el generador falla y dice cuál corregir.
 - `nota` (opcional) aparece debajo de la tabla: medio de pago, facturación, etc. No la inventes.
 
 ### Medios de pago

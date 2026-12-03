@@ -1,0 +1,108 @@
+{
+  "meta": {
+    "cliente": "Café Andino",
+    "nro": "90417",
+    "tipo": "Ajustes WordPress",
+    "titulo": "Café Andino vende más desde su web",
+    "descripcion": "Ajustes al sitio WordPress de Café Andino: velocidad, formulario de pedidos y botón de WhatsApp, con un solo pago en fecha fija.",
+    "fecha": "3 de diciembre de 2026",
+    "tarifa": 50000,
+    "opciones": [],
+    "descuento": {"valor": 40000, "motivo": "Por aprobar antes del 11 de diciembre"},
+    "pagos": {"plan": [{"concepto": "Pago único", "porcentaje": 100, "fecha": "2026-12-11"}]}
+  },
+  "slides": [
+    {
+      "role": "portada",
+      "title": "Tu sitio web listo para recibir pedidos,",
+      "accent": "más rápido y sin fricción.",
+      "lead": "Ajustamos la velocidad, el formulario de pedidos y el botón de WhatsApp del sitio de Café Andino en una semana."
+    },
+    {
+      "role": "contexto",
+      "eyebrow": "Contexto y objetivo",
+      "title": "El sitio carga lento y los pedidos se pierden.",
+      "left": {
+        "heading": "Lo que entendimos",
+        "items": [
+          "El sitio en WordPress tarda en cargar desde el celular.",
+          "El formulario de pedidos no avisa cuando llega uno nuevo.",
+          "Los clientes no encuentran cómo escribir por WhatsApp."
+        ]
+      },
+      "right": {
+        "eyebrow": "Cómo lo resolvemos",
+        "paragraphs": [
+          "Optimizamos imágenes y caché, rehacemos el formulario con aviso por correo y agregamos un botón de WhatsApp visible en todo el sitio."
+        ]
+      }
+    },
+    {
+      "role": "alcance",
+      "title": "Tres ajustes que se notan desde el primer día.",
+      "cards": [
+        { "title": "Velocidad", "items": ["Optimización de imágenes.", "Caché y compresión del sitio."] },
+        { "title": "Pedidos", "items": ["Formulario de pedidos nuevo.", "Aviso por correo con cada pedido."] },
+        { "title": "WhatsApp", "items": ["Botón flotante en todo el sitio.", "Mensaje inicial con el producto."] }
+      ]
+    },
+    {
+      "role": "detalle",
+      "eyebrow": "Detalle del servicio",
+      "title": "8 horas para dejar el sitio rápido y listo para pedidos.",
+      "columns": ["Actividad", "Fase", "Horas"],
+      "rows": [
+        ["Optimización de imágenes, caché y compresión", "Velocidad", "3"],
+        ["Formulario de pedidos con aviso por correo", "Pedidos y WhatsApp", "3"],
+        ["Botón de WhatsApp con mensaje inicial", "Pedidos y WhatsApp", "1"],
+        ["Pruebas en celular y computador, y entrega", "Entrega", "1"]
+      ],
+      "total": ["Total horas", "", "8 h"],
+      "aside": {
+        "eyebrow": "Inversión",
+        "figure": "$400.000",
+        "unit": "COP",
+        "text": "Velocidad, pedidos y WhatsApp, con pruebas y entrega."
+      }
+    },
+    {
+      "role": "inversion",
+      "eyebrow": "Inversión y forma de pago",
+      "title": "Una inversión única para un sitio que vende.",
+      "plans": [
+        { "name": "Ajustes WordPress", "price": "$400.000", "unit": "COP",
+          "items": ["Sitio más rápido desde el celular", "Formulario de pedidos con aviso", "Botón de WhatsApp en todo el sitio"] }
+      ],
+      "notes": { "heading": "Ten en cuenta", "items": [
+        "Valores en pesos colombianos (COP).",
+        "Vigencia de 30 días calendario."] }
+    },
+    {
+      "role": "cronograma",
+      "eyebrow": "Cronograma",
+      "title": "Todo listo en una semana.",
+      "steps": [
+        { "when": "Días 1 y 2", "title": "Velocidad", "text": "Imágenes, caché y compresión.", "hours": 3 },
+        { "when": "Días 3 y 4", "title": "Pedidos y WhatsApp", "text": "Formulario nuevo y botón de WhatsApp.", "hours": 4 },
+        { "when": "Día 5", "title": "Entrega", "text": "Pruebas y entrega del sitio.", "hours": 1 }
+      ],
+      "callout": { "eyebrow": "Arranque", "text": "Empezamos al recibir los accesos de administración del sitio." }
+    },
+    {
+      "role": "requisitos",
+      "eyebrow": "Requisitos y exclusiones",
+      "title": "Lo que necesitamos y lo que queda por fuera.",
+      "left": { "heading": "Lo que necesitamos", "items": ["Acceso de administrador a WordPress.", "El número de WhatsApp del negocio."] },
+      "right": { "heading": "No incluido", "out": true, "items": ["Renovación del dominio o del hosting.", "Textos o fotos nuevos."] }
+    },
+    {
+      "role": "cierre",
+      "eyebrow": "Siguiente paso",
+      "title": "Aprueba la propuesta y empezamos esta semana.",
+      "summary": [
+        ["Inversión", "$400.000 COP"],
+        ["Entrega", "En una semana"]
+      ]
+    }
+  ]
+}
