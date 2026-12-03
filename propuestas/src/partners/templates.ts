@@ -94,9 +94,27 @@ export interface TemplateData {
   nexobotCommitment?: number;
 }
 
+/** Tipo de plantilla, para encontrarla rápido. Sin tipo guardado, se deduce del nombre y el título. */
+export const TEMPLATE_TYPES = ['web', 'tienda', 'chatbot', 'mantenimiento', 'marketing', 'software', 'otro'] as const;
+export type TemplateType = (typeof TEMPLATE_TYPES)[number];
+const isType = (v: unknown): v is TemplateType => typeof v === 'string' && (TEMPLATE_TYPES as readonly string[]).includes(v);
+
+/** Deduce el tipo por palabras clave del nombre y el título (el orden importa: «Mantenimiento WordPress» es mantenimiento). */
+export function inferType(name: string, title: string): TemplateType {
+  const t = `${name} ${title}`.toLowerCase();
+  if (/mantenimiento|soporte|hosting|ajustes|por horas|bolsa de horas/.test(t)) return 'mantenimiento';
+  if (/nexo ?bot|chatbot|agente|inteligencia artificial|\bia\b|whatsapp|asistente/.test(t)) return 'chatbot';
+  if (/shopify|tienda|e-?commerce|woocommerce/.test(t)) return 'tienda';
+  if (/email|sms|marketing|campa[ñn]|redes sociales|\bseo\b|pauta|ads\b/.test(t)) return 'marketing';
+  if (/wordpress|landing|website|sitio web|p[áa]gina web|\bweb\b/.test(t)) return 'web';
+  if (/\bapp\b|aplicaci[óo]n|software|sistema|plataforma|\bcrm\b|\berp\b|automatizaci|integraci|portal/.test(t)) return 'software';
+  return 'otro';
+}
+
 interface Row {
   id: number;
   name: string;
+  type: string | null;
   category: Category;
   data: string;
   seed_key: string | null;
@@ -117,6 +135,9 @@ sqlite.exec(`
     updated_at TEXT NOT NULL
   );
 `);
+if (!(sqlite.prepare('PRAGMA table_info(proposal_templates)').all() as { name: string }[]).some((c) => c.name === 'type')) {
+  sqlite.exec('ALTER TABLE proposal_templates ADD COLUMN type TEXT');
+}
 
 const now = () => new Date().toISOString();
 const get = (id: number) => sqlite.prepare('SELECT * FROM proposal_templates WHERE id = ?').get(id) as unknown as Row | undefined;
@@ -997,6 +1018,7 @@ function view(r: Row) {
   return {
     id: r.id,
     name: r.name,
+    type: isType(r.type) ? r.type : inferType(r.name, data.title),
     category: r.category,
     base: !!r.seed_key,
     uses: r.uses,
@@ -1013,15 +1035,19 @@ function save(id: number | null, body: Record<string, unknown>): Row {
   if (!data.title) throw new HttpError(400, 'Falta el título de la propuesta.');
   if (!data.items.length) throw new HttpError(400, 'Agrega al menos un ítem con su valor.');
   const category: Category = body.category === 'agencia' ? 'agencia' : 'personalizada';
+  // Sin tipo elegido (o el mismo que se deduce), se guarda vacío para seguir deduciéndolo si cambia el nombre.
+  const type = isType(body.type) && body.type !== inferType(name, data.title) ? body.type : null;
   const t = now();
   if (id) {
     if (!get(id)) throw new HttpError(404, 'La plantilla no existe.');
-    sqlite.prepare('UPDATE proposal_templates SET name = ?, category = ?, data = ?, updated_at = ? WHERE id = ?').run(name, category, JSON.stringify(data), t, id);
+    sqlite
+      .prepare('UPDATE proposal_templates SET name = ?, type = ?, category = ?, data = ?, updated_at = ? WHERE id = ?')
+      .run(name, type, category, JSON.stringify(data), t, id);
     return get(id)!;
   }
   const r = sqlite
-    .prepare('INSERT INTO proposal_templates (name, category, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run(name, category, JSON.stringify(data), t, t);
+    .prepare('INSERT INTO proposal_templates (name, type, category, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(name, type, category, JSON.stringify(data), t, t);
   return get(Number(r.lastInsertRowid))!;
 }
 

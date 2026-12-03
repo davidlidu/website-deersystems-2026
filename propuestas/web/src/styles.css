@@ -10237,3 +10237,13 @@ ul.scope-history__reason {
   text-align: right;
   white-space: nowrap;
 }
+
+/* Plantillas: filtros por tipo */
+.tpl-filters {
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.tpl-filters .chip .mono {
+  opacity: 0.6;
+  margin-left: 4px;
+}
