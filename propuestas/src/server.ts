@@ -17,6 +17,8 @@ import { flushAll } from './partners/notify.ts';
 import { approveScript, handleApprovalPage } from './partners/approvals.ts';
 import { handleAnnex } from './partners/proposalMail.ts';
 import { handlePartners } from './partners/routes.ts';
+// Después de routes: nexobot.ts agrega columnas a tablas que crean los módulos de propuestas y cobros.
+import { startNexoBilling } from './partners/nexoBilling.ts';
 import { ensureIndexes } from './partners/indexes.ts';
 import * as proposals from './proposals.ts';
 import { resolveFile, UploadError } from './storage.ts';
@@ -245,6 +247,7 @@ startScheduledMails();
 startInboxScanner();
 startFormFilesToDrive();
 startShareFixer();
+startNexoBilling();
 
 // En cada despliegue Dokploy detiene el contenedor: antes de salir se envían los correos de avisos en cola.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

@@ -560,7 +560,223 @@ function NexoAgency({ clientId, clientName }: { clientId: number; clientName: st
         </button>
       )}
       {!configured && <p className="hint">Falta configurar NEXOBOT_API_KEY en Partners.</p>}
+      {agencyId && configured && <NexoMonthly clientId={clientId} />}
     </section>
+  );
+}
+
+interface NexoBillLine {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+}
+interface NexoBillPreview {
+  agency: { status: string; tierLabel: string; discount: number; suspendedByPartners: boolean };
+  period: string;
+  clients: { billed: number; prorated: number; implementing: number };
+  lines: NexoBillLine[];
+  total: number;
+}
+interface NexoBillingSettings {
+  enabled: boolean;
+  cutDay: number;
+  dueDays: number;
+  remindDays: number[];
+  suspendDays: number;
+  autoSuspend: boolean;
+}
+interface NexoMonth {
+  period: string;
+  periodName: string;
+  error: string | null;
+  invoice: { id: number; number: string; totalCop: number; dueDate: string | null; sentAt: string | null; paid: boolean; cancelled: boolean; overdue: number } | null;
+  suspendedAt: string | null;
+  reactivatedAt: string | null;
+}
+
+/** Cobro mensual de Nexo Bot a la agencia: la cuenta de cobro de cada mes, lo que se cobraría este mes y la suspensión. */
+function NexoMonthly({ clientId }: { clientId: number }) {
+  const data = useApi<{ settings: NexoBillingSettings; period: string; periodName: string; history: NexoMonth[] }>(`clients/${clientId}/nexobot/billing`);
+  const preview = useApi<NexoBillPreview>(`clients/${clientId}/nexobot/billing/preview`);
+  const [rules, setRules] = useState(false);
+  const { busy, run } = useAction();
+  const toast = useToast();
+  if (!data.data) return null;
+  const { settings, period, periodName, history } = data.data;
+  const thisMonth = history.find((h) => h.period === period && h.invoice);
+  const suspended = preview.data?.agency.status === 'suspended';
+  const generate = () =>
+    run(async () => {
+      const r = await api<{ invoiceId: number }>('POST', `clients/${clientId}/nexobot/billing`, { period });
+      toast(`Cuenta de cobro de ${periodName} creada. Revísala y envíala.`);
+      navigate(`/cuentas-de-cobro/${r.invoiceId}`);
+    });
+  const suspend = (on: boolean) =>
+    run(async () => {
+      if (on && !confirm('¿Suspender la agencia y sus clientes en Nexo Bot? Sus agentes dejan de responder hasta que la reactives.')) return;
+      await api('POST', `clients/${clientId}/nexobot/suspension`, { suspend: on });
+      toast(on ? 'Agencia suspendida en Nexo Bot.' : 'Agencia reactivada en Nexo Bot.');
+      preview.reload();
+      data.reload();
+    });
+  return (
+    <div style={{ marginTop: 20 }}>
+      <h3>Cobro mensual</h3>
+      <p className="hint">
+        {settings.enabled
+          ? `Cada día ${settings.cutDay} se crea sola la cuenta de cobro del mes y te avisa para que la revises y la envíes. Vence a los ${settings.dueDays} días; `
+          : 'La generación automática está apagada; '}
+        {settings.autoSuspend ? `a los ${settings.suspendDays} días de atraso se suspende en Nexo Bot` : `a los ${settings.suspendDays} días de atraso te avisa para que decidas si la suspendes`}
+        . Al registrar el pago se reactiva sola.{' '}
+        <button type="button" className="linklike" onClick={() => setRules((x) => !x)}>
+          {rules ? 'Cerrar reglas' : 'Cambiar reglas'}
+        </button>
+      </p>
+      {rules && <NexoRules settings={settings} onSaved={() => (data.reload(), setRules(false))} />}
+
+      {suspended && (
+        <div className="callout callout--warn" style={{ margin: '12px 0' }}>
+          La agencia está suspendida en Nexo Bot: sus agentes no responden.{' '}
+          <button type="button" className="btn btn--sm" disabled={busy} onClick={() => suspend(false)}>
+            Reactivar
+          </button>
+        </div>
+      )}
+
+      {!thisMonth && (
+        <div className="card" style={{ padding: 16, margin: '12px 0' }}>
+          <strong>{periodName[0].toUpperCase() + periodName.slice(1)}</strong>
+          {preview.error ? (
+            <p className="hint">No se pudo consultar Nexo Bot: {preview.error}</p>
+          ) : !preview.data ? (
+            <Loading />
+          ) : (
+            <>
+              <p className="hint">
+                Nivel {preview.data.agency.tierLabel} ({preview.data.agency.discount}% de descuento) · {preview.data.clients.billed} en vivo
+                {preview.data.clients.prorated ? ` · ${preview.data.clients.prorated} proporcional` : ''}
+                {preview.data.clients.implementing ? ` · ${preview.data.clients.implementing} en implementación (sin cobro)` : ''}
+              </p>
+              <table className="nexo-table">
+                <tbody>
+                  {preview.data.lines.map((l, i) => (
+                    <tr key={i}>
+                      <td>{l.description}</td>
+                      <td className="num">{l.quantity}</td>
+                      <td className="num">{formatMoney(l.quantity * l.unitPrice, 'COP')}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td>
+                      <strong>Total</strong>
+                    </td>
+                    <td />
+                    <td className="num">
+                      <strong>{formatMoney(preview.data.total, 'COP')}</strong>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="button" className="btn btn--primary btn--sm" style={{ marginTop: 12 }} disabled={busy || preview.data.total <= 0} onClick={generate}>
+                Generar cuenta de cobro de {periodName.split(' ')[0]}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {history.length > 0 && (
+        <table className="nexo-table">
+          <thead>
+            <tr>
+              <th>Mes</th>
+              <th>Cuenta</th>
+              <th className="num">Total</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {history.map((h) => (
+              <tr key={h.period}>
+                <td>{h.periodName}</td>
+                <td>{h.invoice ? <Link to={`/cuentas-de-cobro/${h.invoice.id}`}>{h.invoice.number}</Link> : '—'}</td>
+                <td className="num">{h.invoice ? formatMoney(h.invoice.totalCop, 'COP') : ''}</td>
+                <td>
+                  {!h.invoice
+                    ? (h.error ?? '—')
+                    : h.invoice.cancelled
+                      ? 'Anulada'
+                      : h.invoice.paid
+                        ? 'Pagada'
+                        : !h.invoice.sentAt
+                          ? 'Por enviar'
+                          : h.invoice.overdue
+                            ? `Vencida · ${h.invoice.overdue} ${h.invoice.overdue === 1 ? 'día' : 'días'}`
+                            : `Enviada · vence ${h.invoice.dueDate ?? ''}`}
+                  {h.suspendedAt && !h.reactivatedAt ? ' · suspendida' : ''}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {!suspended && preview.data && (
+        <button type="button" className="btn btn--outline btn--sm" style={{ marginTop: 12 }} disabled={busy} onClick={() => suspend(true)}>
+          Suspender en Nexo Bot
+        </button>
+      )}
+    </div>
+  );
+}
+
+function NexoRules({ settings, onSaved }: { settings: NexoBillingSettings; onSaved: () => void }) {
+  const [f, setF] = useState({ ...settings, remind: settings.remindDays.join(', ') });
+  const { busy, run } = useAction();
+  const num = (k: 'cutDay' | 'dueDays' | 'suspendDays', label: string) => (
+    <label className="field">
+      <span className="field__label">{label}</span>
+      <span className="input">
+        <input type="number" value={f[k]} onChange={(e) => setF({ ...f, [k]: Number(e.target.value) })} />
+      </span>
+    </label>
+  );
+  const save = () =>
+    run(async () => {
+      await api('PUT', 'nexobot/billing-settings', {
+        enabled: f.enabled,
+        cutDay: f.cutDay,
+        dueDays: f.dueDays,
+        suspendDays: f.suspendDays,
+        autoSuspend: f.autoSuspend,
+        remindDays: f.remind.split(/[,\s]+/).filter(Boolean).map(Number),
+      });
+      onSaved();
+    });
+  return (
+    <div className="card" style={{ padding: 16, margin: '12px 0' }}>
+      <p className="hint">Aplican a todas las agencias de Nexo Bot.</p>
+      <label className="check">
+        <input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Generar la cuenta de cobro sola cada mes
+      </label>
+      <div className="form-grid" style={{ margin: '12px 0' }}>
+        {num('cutDay', 'Día de corte (1–28)')}
+        {num('dueDays', 'Días para pagar')}
+        <label className="field">
+          <span className="field__label">Recordatorios (días tras vencer)</span>
+          <span className="input">
+            <input value={f.remind} onChange={(e) => setF({ ...f, remind: e.target.value })} placeholder="1, 5" />
+          </span>
+        </label>
+        {num('suspendDays', 'Días de atraso para suspender')}
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={f.autoSuspend} onChange={(e) => setF({ ...f, autoSuspend: e.target.checked })} /> Suspender sola en Nexo Bot (si no, solo te aviso)
+      </label>
+      <button type="button" className="btn btn--primary btn--sm" style={{ marginTop: 12 }} disabled={busy} onClick={save}>
+        Guardar reglas
+      </button>
+    </div>
   );
 }
 

@@ -727,6 +727,18 @@ export async function deleteReceipt(r: ReceiptRow): Promise<void> {
   sqlite.prepare('DELETE FROM receipts WHERE id = ?').run(r.id);
 }
 
+/** Se llaman al registrar o editar un abono (p. ej. para reactivar en Nexo Bot a una agencia que pagó). */
+export const receiptSavedHooks: ((clientId: number) => void)[] = [];
+const runReceiptHooks = (clientId: number) => {
+  for (const h of receiptSavedHooks) {
+    try {
+      h(clientId);
+    } catch (err) {
+      console.warn('Hook de abono:', (err as Error).message);
+    }
+  }
+};
+
 export interface ReceiptInput {
   clientId: number;
   projectId: number | null;
@@ -757,6 +769,7 @@ export function saveReceipt(
       )
       .run(input.clientId, input.projectId, input.invoiceId, input.amountCop, input.currency, input.amount, input.trm, input.date, input.method, input.notes, ts, opts.id);
     if (input.invoiceIds) allocate(opts.id, input.amountCop, input.invoiceId ? [] : input.invoiceIds);
+    runReceiptHooks(input.clientId);
     return getReceipt(opts.id)!;
   }
   const r = sqlite
@@ -789,6 +802,7 @@ export function saveReceipt(
     );
   const newId = Number(r.lastInsertRowid);
   if (input.invoiceIds && !input.invoiceId) allocate(newId, input.amountCop, input.invoiceIds);
+  runReceiptHooks(input.clientId);
   return getReceipt(newId)!;
 }
 

@@ -10210,3 +10210,30 @@ ul.scope-history__reason {
   border-color: var(--verde);
   color: var(--azul);
 }
+
+/* Cobro mensual de Nexo Bot (ficha del cliente) */
+.nexo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin-top: 8px;
+}
+.nexo-table th {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+  font-weight: 500;
+}
+.nexo-table th,
+.nexo-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: top;
+}
+.nexo-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
