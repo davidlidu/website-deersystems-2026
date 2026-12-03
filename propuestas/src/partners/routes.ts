@@ -60,6 +60,7 @@ import { handleWork } from './work.ts';
 import { handleReports } from './reports.ts';
 import { handleReviews } from './reviews.ts';
 import { handleScope } from './scope.ts';
+import { handleNexobot, projectView as nexobotProject } from './nexobot.ts';
 import { handlePeople, normalizePeople, peopleOf } from './people.ts';
 import { handleTelegram } from './telegram.ts';
 import { handleMcpHttp, handleMcpSettings, takeNext } from './mcp.ts';
@@ -111,6 +112,8 @@ function projectDetail(p: db.Project, v: Viewer) {
     revisionsIncluded: db.includedRounds(p),
     // Equipo del proyecto compartido (quién hace qué); solo el equipo interno ve las habilidades.
     ...(isStaff(v) ? { people: peopleOf(p) } : {}),
+    // Nexo Bot: el cliente final de la agencia (en implementación o en vivo). Solo lo ves tú.
+    ...(v.kind === 'owner' ? { nexobot: nexobotProject(p.id) } : {}),
     ...(seesMoney(v) ? { trm: projectTrm(p.id) } : {}),
     phases: db.listPhases(p.id).map((ph) => ({ id: ph.id, name: ph.name })),
     tasks: db
@@ -1459,6 +1462,7 @@ choquen con el cambio. Responde SOLO con JSON: { "text": "las instrucciones adic
   if (await handleFiles(route, id, req, res, v, url)) return;
   if (await handleImages(route, id, req, res, v, url)) return;
   if (await handlePeople(route, id, req, res, v)) return;
+  if (await handleNexobot(route, id, req, res, v)) return;
   if (await handleMeetings(route, id, req, res, v, url)) return;
   if (await handleTemplates(route, id, req, res, v, proposalView)) return;
   if (await handleCampaigns(route, id, req, res, v)) return;

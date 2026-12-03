@@ -10,6 +10,7 @@ import { resolveFile } from '../storage.ts';
 import { EMAIL_RE, str } from './common.ts';
 import * as db from './db.ts';
 import { extractDraft, type Draft } from './extract.ts';
+import { linkProject, provisionApproval, approvalView as nexobotApproval, readRequest as nexobotRequest } from './nexobot.ts';
 import { notify } from './notify.ts';
 import type { PaymentInput } from './payments.ts';
 
@@ -193,6 +194,8 @@ interface GeneratedData {
       adicionales?: { concepto: string; valor: number; periodo: string; anual?: number | null }[];
       /** Todos los conceptos de la propuesta (propuestas de plantillas): incluidos y opcionales. */
       conceptos?: Concept[];
+      /** Plantilla de Nexo Bot para agencias: al aprobar, se crea el cliente final en la agencia con este plan. */
+      nexobot?: { plan: string; endClient: string };
     };
   };
   slides?: {
@@ -443,8 +446,10 @@ function paymentsFromChoice(data: GeneratedData | null, concepts: Concept[], cho
     }
   }
   const monthly: string[] = [];
+  // Nexo Bot: la mensualidad la cobra Nexo Bot en la cuenta mensual de la agencia desde la salida en vivo.
+  const nexobot = !!data?.meta?.aprobacion?.nexobot;
   for (const { c, i } of chosen) {
-    if (c.periodo === 'unico' || c.periodo === 'hora') continue;
+    if (c.periodo === 'unico' || c.periodo === 'hora' || nexobot) continue;
     const yearly = c.periodo === 'anual' || (!!c.anual && choice.pay[String(i)] === 'anual');
     if (c.periodo === 'mensual' && !yearly) {
       out.push({ label: `${c.concepto} · primer mes`, amount: c.valor });
@@ -465,7 +470,11 @@ function paymentsFromChoice(data: GeneratedData | null, concepts: Concept[], cho
       currency,
       dueDate: null,
     })),
-    warnings: monthly.length ? [`Los meses siguientes de ${monthly.join(', ')} se cobran aparte cada mes: el plan solo trae el primero.`] : [],
+    warnings: nexobot
+      ? ['La mensualidad de Nexo Bot no va en este plan de pagos: se cobra en la cuenta mensual de la agencia desde la salida en vivo.']
+      : monthly.length
+        ? [`Los meses siguientes de ${monthly.join(', ')} se cobran aparte cada mes: el plan solo trae el primero.`]
+        : [],
   };
 }
 
@@ -860,6 +869,9 @@ export async function handleApprovalPage(req: IncomingMessage, res: ServerRespon
   });
   void confirmToClient(email, name, title, option?.name ?? choice?.text ?? '');
   void generatePlan(id);
+  // Nexo Bot: la agencia aprobó el plan de su cliente final; se crea en su cuenta, en implementación.
+  const nexo = nexobotRequest(data?.meta?.aprobacion?.nexobot);
+  if (nexo) void provisionApproval(id, nexo);
 }
 
 async function confirmToClient(to: string, name: string, title: string, option: string) {
@@ -959,9 +971,11 @@ export function approvalDetail(a: ApprovalRow) {
     draft,
     ai: a.ai ? JSON.parse(a.ai) : null,
     existingClientId: existing?.id ?? null,
+    nexobot: nexobotApproval(a.id),
   };
 }
 
 export function closeApproval(id: number, status: 'convertida' | 'descartada', projectId?: number) {
   setApproval(id, { status, ...(projectId ? { project_id: projectId } : {}) });
+  if (status === 'convertida' && projectId) linkProject(id, projectId);
 }

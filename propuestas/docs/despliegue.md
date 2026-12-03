@@ -13,6 +13,8 @@
 | `DATA_DIR` | No | Por defecto `./data`; en Docker, `/data` |
 | `PORT` | No | Por defecto `3000` |
 | `GEMINI_API_KEY` / `OPENROUTER_API_KEY` | No | Respaldo; las del panel tienen prioridad |
+| `NEXOBOT_API_KEY` | No | Llave de la API de Nexo Bot para Partners (la `PARTNERS_API_KEY` de app.nxobot.com). Con ella, al aprobar una agencia una propuesta de Nexo Bot, su cliente final se crea en su cuenta en implementación y se activa en la salida en vivo |
+| `NEXOBOT_URL` | No | Por defecto `https://app.nxobot.com` |
 | `MAX_UPLOAD_MB` | No | Tamaño máximo de una propuesta (100) |
 | `HOME_URL` | No | A dónde redirige la raíz de propuestas |
 | `DEV_LOGIN` | Solo local | `1` habilita `/auth/dev` fuera de producción y en localhost |

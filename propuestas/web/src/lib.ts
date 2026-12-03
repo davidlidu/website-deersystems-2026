@@ -399,6 +399,16 @@ export interface ProjectDetail extends ProjectSummary {
   ownTasksOnly?: boolean;
   /** TRM fija del proyecto (pagos en USD), si la tiene. */
   trm?: { trm: number; date: string | null } | null;
+  /** Solo tú: el cliente final de la agencia en Nexo Bot (en implementación o en vivo). */
+  nexobot?: {
+    plan: string;
+    planName: string;
+    endClient: string;
+    clientId: string | null;
+    error: string | null;
+    liveAt: string | null;
+    url: string | null;
+  } | null;
   phases: { id: number; name: string }[];
   tasks: Task[];
 }

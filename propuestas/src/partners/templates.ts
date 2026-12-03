@@ -83,6 +83,11 @@ export interface TemplateData {
   timeline: string;
   /** Fases del cronograma (opcional): con 2 o más se muestra la diapositiva «Cronograma» con las horas de cada fase. */
   phases?: TemplatePhase[];
+  /**
+   * Plantilla de Nexo Bot para agencias: al aprobar la agencia, Partners crea el cliente final («endClient») en su
+   * cuenta de Nexo Bot con este plan, en implementación. La mensualidad la cobra Nexo Bot desde la salida en vivo.
+   */
+  nexobotPlan?: 'starter' | 'premium' | 'advance';
 }
 
 interface Row {
@@ -167,6 +172,7 @@ export function cleanData(raw: unknown): TemplateData {
       });
       return phases.length ? { phases } : {};
     })(),
+    ...(b.nexobotPlan === 'starter' || b.nexobotPlan === 'premium' || b.nexobotPlan === 'advance' ? { nexobotPlan: b.nexobotPlan } : {}),
   };
 }
 
@@ -275,6 +281,60 @@ const SEEDS: { key: string; name: string; category: Category; data: TemplateData
       ],
       validityDays: 30,
       timeline: 'Máximo 1 mes desde la aprobación',
+    }),
+  },
+  {
+    key: 'nexobot-agencia',
+    name: 'Agencias · Nexo Bot (implementación y plan)',
+    category: 'agencia',
+    data: cleanData({
+      title: 'Nexo Bot: agente de WhatsApp con inteligencia artificial',
+      agency: '',
+      endClient: '',
+      nexobotPlan: 'starter',
+      intro:
+        'Implementación de Nexo Bot para tu cliente: un agente con inteligencia artificial que atiende por WhatsApp (y los canales del plan), responde con la información del negocio, agenda y escala a una persona cuando hace falta. DeerSystems hace la implementación técnica junto con la agencia; la agencia queda a cargo de la relación con su cliente.',
+      currency: 'COP',
+      items: [
+        {
+          name: 'Implementación de Nexo Bot',
+          description: 'Puesta en marcha del agente con DeerSystems: pago único al aprobar.',
+          price: 330_000,
+          billing: 'unico',
+          optional: false,
+          details: [
+            'Configuración del agente y de su base de conocimiento con la información del negocio',
+            'Conexión del número de WhatsApp y de los canales del plan',
+            'Pruebas con la agencia y ajustes',
+            'Salida en vivo y acompañamiento de la primera semana',
+          ],
+        },
+        {
+          name: 'Plan Starter de Nexo Bot (precio de agencia)',
+          description: 'Hasta 800 conversaciones al mes, 2 canales y 2 integraciones. Se cobra desde la salida en vivo, en la cuenta mensual de la agencia.',
+          price: 413_000,
+          billing: 'mensual',
+          optional: false,
+          details: [],
+        },
+      ],
+      includes: [],
+      terms: [
+        'La implementación se paga al aprobar: con ese pago arranca la configuración.',
+        'La mensualidad empieza en la salida en vivo y va en la cuenta de cobro mensual de la agencia, junto con sus demás clientes de Nexo Bot.',
+        'El número de WhatsApp y la cuenta de Meta son del cliente final; el consumo de Meta lo paga él directamente.',
+        'La agencia da el soporte de primer nivel a su cliente; DeerSystems, el soporte técnico.',
+        'Los tiempos corren desde que la agencia entrega la información del negocio y los accesos completos.',
+        'Valores en pesos colombianos (COP), sin IVA.',
+      ],
+      validityDays: 30,
+      timeline: '2 a 3 semanas desde la aprobación y la entrega de los insumos',
+      phases: [
+        { title: 'Insumos y accesos', when: 'Semana 1', text: 'La agencia entrega la información del negocio, preguntas frecuentes, tono y los accesos a Meta y WhatsApp.' },
+        { title: 'Configuración', when: 'Semanas 1 a 2', text: 'DeerSystems configura el agente, su base de conocimiento, los canales y las integraciones del plan.' },
+        { title: 'Pruebas y ajustes', when: 'Semana 2', text: 'La agencia prueba el agente con casos reales y pide los ajustes.' },
+        { title: 'Salida en vivo', when: 'Semana 3', text: 'El agente empieza a atender. Desde aquí corre la mensualidad.' },
+      ],
     }),
   },
   agencyPlan('wp-landing', 'WordPress · Plan A Landing Page', 'Landing Page en WordPress', 'Una página de alta conversión para captar leads y comunicar la propuesta de valor.', 1_000_000, [
@@ -858,6 +918,7 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
         // Cobros recurrentes; con `anual`, el cliente elige al aprobar si paga mes a mes o por año (12 meses).
         recurrentes: base.filter((i) => i.billing !== 'unico').map((i) => ({ concepto: i.name, valor: i.price, periodo: i.billing, anual: i.annual ? i.price * 12 : null })),
         plazo: d.timeline || null,
+        ...(d.nexobotPlan ? { nexobot: { plan: d.nexobotPlan, endClient: d.endClient } } : {}),
         adicionales: extras.map((i) => ({ concepto: i.name, valor: i.price, periodo: i.billing, anual: i.annual ? i.price * 12 : null })),
         // Todo lo de la propuesta, para la página de aprobar: el cliente ve lo incluido, marca los adicionales
         // y elige cómo pagar cada mensualidad que permite pago anual.
