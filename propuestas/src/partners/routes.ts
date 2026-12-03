@@ -1331,15 +1331,21 @@ choquen con el cambio. Responde SOLO con JSON: { "text": "las instrucciones adic
     }
 
     // Dictado: el navegador graba un audio corto (WAV) y aquí se transcribe con Gemini.
+    // Qué motor de dictado hay (y si conviene grabar comprimido).
+    case 'GET ai/transcribe':
+      requireStaff(v);
+      return json(res, 200, ai.dictationInfo());
+
+    // Un tramo de dictado (cada pausa se manda por separado mientras se habla). ?prev= lo ya transcrito.
     case 'POST ai/transcribe': {
       requireStaff(v);
       const audio = await readBody(req, 12 * 1024 * 1024);
-      if (audio.length < 2000) throw new HttpError(400, 'El audio está vacío o es muy corto.');
+      if (audio.length < 1000) return json(res, 200, { text: '', model: '', costUsd: 0 });
       const mime = String(req.headers['content-type'] ?? 'audio/wav').split(';')[0].trim() || 'audio/wav';
       try {
-        return json(res, 200, await ai.transcribe(audio, mime));
+        return json(res, 200, await ai.transcribe(audio, mime, (url.searchParams.get('prev') ?? '').slice(-600)));
       } catch (err) {
-        throw new HttpError(err instanceof ai.AiError && /clave de Gemini/.test(err.message) ? 503 : 502, (err as Error).message);
+        throw new HttpError(err instanceof ai.AiError && /guarda la clave/.test(err.message) ? 503 : 502, (err as Error).message);
       }
     }
 

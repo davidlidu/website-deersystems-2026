@@ -39,6 +39,8 @@ export interface Route {
 
 interface Stored {
   profiles: Record<Profile, Route>;
+  /** Dictado: con OpenRouter, un modelo de voz a texto (endpoint de transcripción); con Gemini, un modelo multimodal. */
+  dictation?: Target;
   monthlyBudgetUsd: number;
   prices: Record<string, Price>;
   keys: Partial<Record<Provider, string>>; // cifradas
@@ -89,6 +91,8 @@ export function publicSettings() {
   const s = stored();
   return {
     profiles: s.profiles,
+    dictation: dictationTarget(s),
+    dictationOptions: DICTATION_MODELS,
     monthlyBudgetUsd: s.monthlyBudgetUsd,
     prices: s.prices,
     keys: Object.fromEntries(
@@ -121,6 +125,7 @@ export function saveSettings(body: Record<string, unknown>): void {
       s.profiles[name] = route;
     }
   }
+  if ('dictation' in body) s.dictation = parseTarget(body.dictation) ?? undefined;
   if (typeof body.monthlyBudgetUsd === 'number' && body.monthlyBudgetUsd >= 0) s.monthlyBudgetUsd = body.monthlyBudgetUsd;
   if (body.prices && typeof body.prices === 'object') {
     s.prices = {};
@@ -135,7 +140,7 @@ export function saveSettings(body: Record<string, unknown>): void {
       else delete s.keys[provider];
     }
   }
-  setSetting('ai', { profiles: s.profiles, monthlyBudgetUsd: s.monthlyBudgetUsd, prices: s.prices, keys: s.keys });
+  setSetting('ai', { profiles: s.profiles, dictation: s.dictation, monthlyBudgetUsd: s.monthlyBudgetUsd, prices: s.prices, keys: s.keys });
 }
 
 export class AiError extends Error {}
@@ -167,6 +172,8 @@ interface Request {
   maxOutputTokens?: number;
   /** Archivos que el modelo lee directamente (PDF e imágenes), p. ej. los adjuntos de un correo. */
   files?: AiFile[];
+  /** Gemini: sin razonamiento previo («thinking»), para respuestas rápidas como el dictado. */
+  noThinking?: boolean;
 }
 
 export interface AiFile {
@@ -187,10 +194,16 @@ async function callGemini(target: Target, key: string, req: Request, s: Stored, 
         temperature: 0.2,
         maxOutputTokens: req.maxOutputTokens ?? 16384,
         ...(req.json ? { responseMimeType: 'application/json' } : {}),
+        ...(req.noThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
       },
     }),
     signal: AbortSignal.timeout(300_000),
   });
+  // Un modelo que no acepta apagar el razonamiento: se repite sin esa opción.
+  if (req.noThinking && r.status === 400) {
+    const err = (await r.clone().json().catch(() => ({}))) as { error?: { message?: string } };
+    if (/thinking/i.test(err.error?.message ?? '')) return callGemini(target, key, { ...req, noThinking: false }, s, _privateOnly);
+  }
   const data = (await r.json().catch(() => ({}))) as {
     error?: { message?: string };
     candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
@@ -551,25 +564,121 @@ export async function estimateCost(req: Omit<Request, 'json'>, expectedOutput = 
  * por minuto. Usa el modelo de Gemini del perfil «ajustes» si lo tiene, si no el de cualquier perfil, y si no
  * `gemini-flash-latest`. Necesita la clave de Gemini.
  */
-export async function transcribe(audio: Buffer, mimeType: string): Promise<{ text: string; model: string; costUsd: number }> {
+/**
+ * Modelos para dictar. Los de OpenRouter van al endpoint de transcripción (voz a texto puro: rápido y barato, aceptan
+ * audio comprimido webm/mp4/ogg); los de Gemini, como audio dentro de un mensaje, sin razonamiento previo.
+ * Precios de referencia (diciembre 2026), por hora de audio.
+ */
+export const DICTATION_MODELS: { target: Target; label: string; hint: string }[] = [
+  { target: { provider: 'openrouter', model: 'openai/whisper-large-v3-turbo' }, label: 'Whisper Large V3 Turbo (recomendado)', hint: '≈ US$0,01–0,04 por hora · el más rápido' },
+  { target: { provider: 'openrouter', model: 'openai/whisper-large-v3' }, label: 'Whisper Large V3', hint: '≈ US$0,03–0,11 por hora · un poco más preciso' },
+  { target: { provider: 'openrouter', model: 'mistralai/voxtral-mini-transcribe-3-0' }, label: 'Voxtral Mini Transcribe 3', hint: '≈ US$0,21 por hora · muy bueno en español' },
+  { target: { provider: 'openrouter', model: 'openai/gpt-4o-mini-transcribe' }, label: 'GPT-4o Mini Transcribe', hint: '≈ US$0,20 por hora (por tokens)' },
+  { target: { provider: 'gemini', model: 'gemini-flash-lite-latest' }, label: 'Gemini Flash-Lite (clave de Gemini)', hint: '≈ US$0,10 por hora · sin razonamiento' },
+  { target: { provider: 'gemini', model: 'gemini-flash-latest' }, label: 'Gemini Flash (clave de Gemini)', hint: '≈ US$0,25 por hora · sin razonamiento' },
+];
+
+/** El modelo de dictado: el elegido, o el recomendado según las claves que haya. */
+function dictationTarget(s: Stored): Target {
+  if (s.dictation && apiKey(s.dictation.provider, s)) return s.dictation;
+  if (apiKey('openrouter', s)) return DICTATION_MODELS[0].target;
+  return { provider: 'gemini', model: 'gemini-flash-lite-latest' };
+}
+
+/** Qué motor usa el dictado, para que el navegador grabe en el formato que conviene. */
+export function dictationInfo(): { available: boolean; compressed: boolean; model: string } {
   const s = stored();
-  if (!apiKey('gemini', s)) throw new AiError('Para dictar con IA, guarda la clave de Gemini en Configuración → IA.');
-  const gemini = [s.profiles.ajustes, s.profiles.propuestas, s.profiles.reuniones]
-    .flatMap((r) => [r.primary, r.fallback])
-    .find((t): t is Target => !!t && t.provider === 'gemini');
-  const target: Target = gemini ?? { provider: 'gemini', model: 'gemini-flash-latest' };
-  const c = await callTarget(
-    target,
-    {
-      profile: 'ajustes',
-      purpose: 'dictado',
-      system: 'Eres un transcriptor. Escribe exactamente lo que dice la persona en el audio, en español, con puntuación correcta. Devuelve solo el texto transcrito, sin comillas, sin comentarios ni encabezados. Si no se entiende nada, devuelve una cadena vacía.',
-      prompt: 'Transcribe este audio.',
-      files: [{ name: 'dictado.wav', mimeType, data: audio }],
-      maxOutputTokens: 2048,
-    },
-    s,
-    false,
-  );
-  return { text: c.text.trim().replace(/^["«]|["»]$/g, ''), model: c.model, costUsd: c.costUsd };
+  const t = dictationTarget(s);
+  return { available: !!apiKey(t.provider, s), compressed: t.provider === 'openrouter', model: t.model };
+}
+
+const AUDIO_FORMAT: Record<string, string> = {
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+  'audio/mpeg': 'mp3',
+  'audio/flac': 'flac',
+};
+
+/** Frases que Whisper «oye» en el silencio (vienen de subtítulos de videos): si es todo lo que hay, no se dijo nada. */
+const SILENCE_HALLUCINATIONS = /^(¡?gracias( por ver( el video)?)?[.!]*|subt[ií]tulos (realizados )?por la comunidad de amara\.org\.?|¡?suscr[ií]bete[^.]*[.!]*|amara\.org\.?|\.+|…)$/i;
+
+const VOCAB = 'DeerSystems, Partners, cronograma, propuesta, cuenta de cobro, entregable, Gmail, Drive, WhatsApp, CRM.';
+
+async function callStt(target: Target, key: string, audio: Buffer, mime: string, prev: string): Promise<Omit<Completion, 'latencyMs'>> {
+  const r = await fetch('https://openrouter.ai/api/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'HTTP-Referer': PARTNERS_URL, 'X-Title': 'DeerSystems Partners' },
+    body: JSON.stringify({
+      model: target.model,
+      input_audio: { data: audio.toString('base64'), format: AUDIO_FORMAT[mime] ?? 'webm' },
+      language: 'es',
+      temperature: 0,
+      // Lo dicho justo antes (para que siga la frase) y el vocabulario de la casa.
+      prompt: `${VOCAB} ${prev}`.trim().slice(-600),
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const data = (await r.json().catch(() => ({}))) as { text?: string; error?: { message?: string }; usage?: { cost?: number; input_tokens?: number; output_tokens?: number } };
+  if (!r.ok || data.error) throw new AiError(`OpenRouter ${r.status}: ${data.error?.message ?? 'no se pudo transcribir'}.`);
+  return {
+    text: data.text ?? '',
+    provider: 'openrouter',
+    model: target.model,
+    inputTokens: data.usage?.input_tokens ?? 0,
+    outputTokens: data.usage?.output_tokens ?? 0,
+    costUsd: data.usage?.cost ?? 0,
+    truncated: false,
+  };
+}
+
+/**
+ * Dictado: el audio de un tramo (el navegador manda cada pausa por separado mientras la persona habla).
+ * `prev` es lo ya transcrito, para que el tramo siga la frase. Si el modelo de OpenRouter falla, prueba con Gemini.
+ */
+export async function transcribe(audio: Buffer, mimeType: string, prev = ''): Promise<{ text: string; model: string; costUsd: number; latencyMs: number }> {
+  const s = stored();
+  const target = dictationTarget(s);
+  const gemini: Target = target.provider === 'gemini' ? target : { provider: 'gemini', model: 'gemini-flash-lite-latest' };
+  const attempts = target.provider === 'openrouter' ? [target, ...(apiKey('gemini', s) ? [gemini] : [])] : [gemini];
+  if (!apiKey(attempts[0].provider, s)) throw new AiError('Para dictar con IA, guarda la clave de OpenRouter o de Gemini en Configuración → IA.');
+  let last: unknown = null;
+  for (const t of attempts) {
+    const started = Date.now();
+    const log = (c: Partial<Completion>, error: string | null) =>
+      logUsage({ provider: t.provider, model: t.model, purpose: 'dictado', input_tokens: c.inputTokens ?? 0, output_tokens: c.outputTokens ?? 0, cost_usd: c.costUsd ?? 0, latency_ms: Date.now() - started, ok: !error, error });
+    try {
+      let c: Omit<Completion, 'latencyMs'>;
+      if (t.provider === 'openrouter') {
+        c = await callStt(t, apiKey('openrouter', s)!, audio, mimeType, prev);
+        log(c, null);
+      } else {
+        const r = await callTarget(
+          t,
+          {
+            profile: 'ajustes',
+            purpose: 'dictado',
+            system: 'Eres un transcriptor. Escribe exactamente lo que dice la persona en el audio, en español, con puntuación correcta. Devuelve solo el texto transcrito, sin comillas, sin comentarios ni encabezados. Si no se entiende nada, devuelve una cadena vacía.',
+            prompt: prev ? `Transcribe este audio. Es la continuación de: «${prev.slice(-300)}». Devuelve solo lo nuevo.` : 'Transcribe este audio.',
+            files: [{ name: 'dictado', mimeType, data: audio }],
+            maxOutputTokens: 1024,
+            noThinking: true,
+          },
+          s,
+          false,
+        );
+        c = r;
+      }
+      const text = c.text.trim().replace(/^["«]|["»]$/g, '');
+      return { text: SILENCE_HALLUCINATIONS.test(text) ? '' : text, model: c.model, costUsd: c.costUsd, latencyMs: Date.now() - started };
+    } catch (err) {
+      if (t.provider === 'openrouter') log({}, (err as Error).message.slice(0, 500));
+      last = err;
+    }
+  }
+  throw last instanceof AiError ? last : new AiError((last as Error)?.message ?? 'No se pudo transcribir.');
 }

@@ -10154,3 +10154,24 @@ ul.scope-history__reason {
   padding: 2px 8px;
   font-size: 0.72rem;
 }
+
+/* Dictado: medidor de voz */
+.dictate__level {
+  display: inline-block;
+  width: 8px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border-radius: 2px;
+  background: linear-gradient(to top, var(--verde) calc(var(--lvl, 0) * 100%), var(--hairline-strong) 0);
+}
+
+.send-support__docs {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+}

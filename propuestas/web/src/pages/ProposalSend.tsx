@@ -21,8 +21,19 @@ interface Support {
   mime?: string;
   data?: string;
   driveId?: string;
+  /** De la documentación del cliente (pestaña «Documentación»). */
+  clientDocId?: number;
   url?: string;
   link?: boolean;
+}
+
+interface ClientDoc {
+  id: number;
+  name: string;
+  mime: string;
+  size: number;
+  category: string;
+  projectName: string | null;
 }
 
 /** Un HTML adjunto no se ve bien en el correo: por defecto va como enlace. */
@@ -82,6 +93,9 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
   const [items, setItems] = useState<Item[]>(proposals.map((p) => ({ id: p.id, title: p.title || p.slug, note: '', active: p.active })));
   const [preview, setPreview] = useState<string | null>(null);
   const [support, setSupport] = useState<Support[]>([]);
+  // Propuestas ligadas a un cliente: se puede elegir de su documentación.
+  const linked = [...new Map(proposals.filter((p) => p.client).map((p) => [p.client!.id, p.client!])).values()];
+  const [docsOf, setDocsOf] = useState<{ client: { id: number; name: string }; docs: ClientDoc[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const { busy, run } = useAction();
   const toast = useToast();
@@ -99,7 +113,7 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
     message,
     requestId: reply?.requestId ?? null,
     items: items.map(({ id, title, note }) => ({ id, title, note })),
-    support: support.map(({ name, mime, data, driveId, url, link }) => ({ name, mime, data, driveId, url, link })),
+    support: support.map(({ name, mime, data, driveId, clientDocId, url, link }) => ({ name, mime, data, driveId, clientDocId, url, link })),
   });
   const localSize = support.reduce((n, s) => n + (s.size ?? 0), 0);
 
@@ -121,6 +135,9 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
       const picked = await pickFromDrive();
       setSupport([...support, ...picked.filter((p) => !support.some((s) => s.driveId === p.id)).map((p) => ({ name: p.name, driveId: p.id, link: isHtml(p.name) }))].slice(0, 8));
     });
+
+  const openClientDocs = (client: { id: number; name: string }) =>
+    run(async () => setDocsOf({ client, docs: await api<ClientDoc[]>('GET', `clients/${client.id}/documents`) }));
 
   const addLink = () => {
     const url = prompt('Pega el enlace del documento (https://…)')?.trim();
@@ -350,8 +367,9 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
               {support.length > 0 && (
                 <ul className="send-support__list">
                   {support.map((s) => (
-                    <li key={s.url ?? s.driveId ?? s.name}>
-                      {s.url || (s.link && !s.driveId) ? '🔗' : s.driveId ? '📁' : '📎'} {s.name} <span className="hint">({s.url ? s.url.replace(/^https?:\/\//, '').slice(0, 50) : s.driveId ? 'Drive' : kb(s.size ?? 0)})</span>{' '}
+                    <li key={s.url ?? s.driveId ?? (s.clientDocId ? `doc-${s.clientDocId}` : s.name)}>
+                      {s.url || (s.link && !s.driveId && !s.clientDocId) ? '🔗' : s.driveId ? '📁' : s.clientDocId ? '📂' : '📎'} {s.name}{' '}
+                      <span className="hint">({s.url ? s.url.replace(/^https?:\/\//, '').slice(0, 50) : s.driveId ? 'Drive' : s.clientDocId ? 'Documentación del cliente' : kb(s.size ?? 0)})</span>{' '}
                       {!s.url && (
                         <span className="segmented segmented--xs" role="group" aria-label={`Cómo enviar ${s.name}`}>
                           <button type="button" className={s.link ? '' : 'is-active'} onClick={() => setSupport(support.map((x) => (x === s ? { ...x, link: false } : x)))}>
@@ -390,8 +408,47 @@ export function SendProposalsDialog({ proposals, onSent, onClose, reply }: { pro
                 <button type="button" className="btn btn--outline btn--xs" disabled={busy || support.length >= 8} onClick={addLink}>
                   🔗 Pegar enlace
                 </button>
+                {linked.map((c) => (
+                  <button key={c.id} type="button" className="btn btn--outline btn--xs" disabled={busy || support.length >= 8} onClick={() => openClientDocs(c)}>
+                    📂 Documentación de {c.name}
+                  </button>
+                ))}
                 {localSize > 0 && <span className="hint">{kb(localSize)} del computador</span>}
               </div>
+              {docsOf && (
+                <div className="send-support__docs">
+                  <span className="field__label">
+                    Documentación de {docsOf.client.name}{' '}
+                    <button type="button" className="linklike" onClick={() => setDocsOf(null)}>
+                      cerrar
+                    </button>
+                  </span>
+                  {docsOf.docs.length ? (
+                    docsOf.docs.map((d) => {
+                      const on = support.some((s) => s.clientDocId === d.id);
+                      return (
+                        <label key={d.id} className="check">
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            disabled={!on && support.length >= 8}
+                            onChange={() =>
+                              setSupport(on ? support.filter((s) => s.clientDocId !== d.id) : [...support, { name: d.name, clientDocId: d.id, link: isHtml(d.name) }])
+                            }
+                          />{' '}
+                          {d.name}
+                          <small className="hint">
+                            {' '}
+                            · {d.projectName ?? 'General'} · {kb(d.size)}
+                          </small>
+                        </label>
+                      );
+                    })
+                  ) : (
+                    <p className="hint">Este cliente aún no tiene documentos en su pestaña «Documentación».</p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="actions actions--tight">
