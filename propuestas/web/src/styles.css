@@ -61,6 +61,13 @@
   box-sizing: border-box;
 }
 
+/* iOS agranda por su cuenta el texto de los bloques que ve pequeños (la hoja reducida de la cuenta de cobro):
+   el texto se sale de su caja y se monta, en pantalla y en el PDF. Se desactiva. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   min-height: 100vh;

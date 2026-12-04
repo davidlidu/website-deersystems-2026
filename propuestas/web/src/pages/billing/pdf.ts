@@ -14,7 +14,19 @@ const TOP_MARGIN = 12; // mm, en las páginas 2 en adelante
 
 async function render(el: HTMLElement) {
   const [{ default: html2canvas }, { jsPDF }] = await loadChunk(() => Promise.all([import('html2canvas-pro'), import('jspdf')]));
-  const canvas = await html2canvas(el, { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' });
+  const canvas = await html2canvas(el, {
+    scale: 2,
+    useCORS: true,
+    logging: false,
+    backgroundColor: '#ffffff',
+    // La copia que se dibuja se arma en una ventana de escritorio, aunque se descargue desde el celular:
+    // así no aplican los estilos de pantalla angosta ni el agrandado automático de texto de iOS.
+    windowWidth: 1280,
+    onclone: (d) => {
+      d.documentElement.style.setProperty('-webkit-text-size-adjust', '100%');
+      d.documentElement.style.setProperty('text-size-adjust', '100%');
+    },
+  });
   const pxPerMm = canvas.width / PAGE_W;
   const ratio = canvas.height / el.offsetHeight; // de px del DOM a px del lienzo
   const top = el.getBoundingClientRect().top;
