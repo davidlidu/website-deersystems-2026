@@ -17,7 +17,6 @@ export type Project = {
 
 // Portafolio tomado de la Propuesta Comercial DeerSystems 2026.
 export const PROJECTS: Project[] = [
-  { name: 'MercadoLibre Experience', domain: 'mercadolibreexperience.com.co', url: 'https://mercadolibreexperience.com.co/', platform: 'WordPress', emoji: '🛒' },
   { name: 'Latam Motos', domain: 'latammotos.com', url: 'https://latammotos.com/', platform: 'WordPress', emoji: '🏍️' },
   { name: 'Propiedades Nakama', domain: 'propiedadesnakama.com', url: 'https://propiedadesnakama.com/', platform: 'WordPress', emoji: '🏠' },
   { name: 'Frotex', domain: 'frotex.com', url: 'https://frotex.com/', platform: 'WordPress', emoji: '🏭' },
