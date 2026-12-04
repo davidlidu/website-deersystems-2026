@@ -1,6 +1,6 @@
 # DeerSystems · Sitio web 2026
 
-Sitio de DeerSystems: **Sistemas que conectan, soluciones que simplifican.**
+Sitio de DeerSystems: **Sistemas conectados que trabajan por ti.**
 
 Una sola página en React + Vite + TypeScript con:
 

@@ -667,7 +667,7 @@ function designInfo() {
 }
 
 const CONTACTO = { name: 'David Lidueñas Gil', role: 'CEO', email: 'ceo@deersystems.net', web: 'deersystems.net', legal: 'NIT 1036658641-8 · Persona natural' };
-const ESLOGAN = 'Sistemas que conectan, soluciones que simplifican.';
+const ESLOGAN = 'Sistemas conectados que trabajan por ti.';
 const PRESENTA = 'David Lidueñas Gil · DeerSystems';
 const MEDIOS_PAGO = {
   titular: 'David Lidueñas Gil · NIT 1036658641-8',
@@ -970,7 +970,7 @@ function seoHtml(m: { seo: { titulo: string; descripcion: string } }): string {
   const t = esc(m.seo.titulo);
   const d = esc(m.seo.descripcion);
   const img = 'https://deersystems.net/img/og-image.png';
-  const alt = esc('DeerSystems · Sistemas que conectan, soluciones que simplifican');
+  const alt = esc('DeerSystems · Sistemas conectados que trabajan por ti');
   return [
     '<!--SEO:INICIO — lo escribe Partners (plantillas de propuestas); no editar a mano-->',
     `<title>${t}</title>`,
