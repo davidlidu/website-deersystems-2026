@@ -1,6 +1,7 @@
 import { type FormEvent } from 'react';
 import { api, useApi, type Me } from '../lib';
 import { PushToggle } from '../Push';
+import { InstallApp } from '../Install';
 import { setSoundEnabled, soundEnabled } from '../sound';
 import { ErrorBox, Loading, PageHead, useAction, useToast } from '../ui';
 
@@ -55,6 +56,7 @@ function MyNotifications({ me }: { me: Me }) {
           </div>
         ))}
       </div>
+      <InstallApp />
       <PushToggle preview={!!me.preview} />
       <label className="check">
         <input type="checkbox" defaultChecked={soundEnabled()} onChange={(e) => setSoundEnabled(e.target.checked)} />

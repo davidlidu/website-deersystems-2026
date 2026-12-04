@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, compact, formatDateTime, navigate, useApi, useLocation, usd, type BillingProfile } from '../lib';
 import { ErrorBox, Loading, PageHead, useAction, useToast } from '../ui';
 import { PushToggle } from '../Push';
+import { InstallApp } from '../Install';
 import { TeamPage } from './Team';
 import { CatchUpSwitch } from './billing/CatchUp';
 import { PromptSettings } from './PromptSettings';
@@ -1352,6 +1353,7 @@ function NotificationsTab() {
           Los avisos «en la plataforma» también llegan como notificación a los dispositivos donde cada persona las active (aquí, o en «Mi cuenta» para
           tu equipo y tus clientes). En iPhone y iPad, con la app agregada a la pantalla de inicio.
         </p>
+        <InstallApp />
         <PushToggle />
       </section>
 
