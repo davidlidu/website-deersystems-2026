@@ -1,5 +1,6 @@
 # Toma las capturas del portafolio que faltan (public/img/proyectos/<dominio>.webp) y las guarda en el repositorio.
-# Corre al agregar un sitio en src/data/content.ts, o a mano desde Actions (con «todas» para repetirlas todas).
+# Corre al agregar un sitio en src/data/content.ts, o a mano desde Actions: con «todas» las repite todas, o
+# con «sitios» (dominios separados por espacio) solo esas.
 name: Capturas del portafolio
 
 on:
@@ -12,6 +13,10 @@ on:
         description: Volver a capturar todos los sitios
         type: boolean
         default: false
+      sitios:
+        description: Solo estos dominios (separados por espacio), p. ej. plsportswear.com
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -32,7 +37,11 @@ jobs:
       - run: npm ci
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Capturar
-        run: npm run capturas -- ${{ inputs.todas && '--todas' || '' }}
+        env:
+          TODAS: ${{ inputs.todas && '--todas' || '' }}
+          SITIOS: ${{ inputs.sitios }}
+        # SITIOS sin comillas a propósito: cada dominio es un argumento.
+        run: npm run capturas -- $TODAS $(echo "$SITIOS" | tr -cd 'a-zA-Z0-9.\- ')
         continue-on-error: true # si un sitio falla, se guardan los demás
       - name: Guardar las capturas nuevas
         run: |
