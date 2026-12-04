@@ -803,7 +803,6 @@ document.documentElement.classList.add('js');
 /* Portafolio */
 (function () {
   var P = [
-    ['WordPress', 'MercadoLibre Experience', 'mercadolibreexperience.com.co', 'https://mercadolibreexperience.com.co/'],
     ['WordPress', 'Latam Motos', 'latammotos.com', 'https://latammotos.com/'],
     ['WordPress', 'Propiedades Nakama', 'propiedadesnakama.com', 'https://propiedadesnakama.com/'],
     ['WordPress', 'Frotex', 'frotex.com', 'https://frotex.com/'],
@@ -812,6 +811,7 @@ document.documentElement.classList.add('js');
     ['Shopify', 'Licores Medellín', 'licoresmedellin.com', 'https://licoresmedellin.com/'],
     ['Shopify', 'Santiago Corazón', 'santiagocorazon.org', 'https://santiagocorazon.org/'],
     ['Shopify', 'Tom Lampert', 'tomlampert.com', 'https://tomlampert.com/'],
+    ['Shopify', 'PL Sportswear', 'plsportswear.com', 'https://plsportswear.com/'],
     ['React', 'Call to Action Plus', 'calltoactionplus.com', 'https://calltoactionplus.com/'],
     ['React', 'Hesvor', 'hesvor.com', 'https://www.hesvor.com/'],
     ['React', 'Primo Team', 'primoteam.com', 'https://primoteam.com/']
@@ -820,10 +820,12 @@ document.documentElement.classList.add('js');
   ['WordPress', 'Shopify', 'React'].forEach(function (plat) {
     html += '<div class="port-cat" data-reveal>' + plat + '</div><div class="grid grid--3">';
     P.filter(function (p) { return p[0] === plat; }).forEach(function (p, i) {
-      var shot = 'https://api.microlink.io/?url=' + encodeURIComponent(p[3]) + '&screenshot=true&meta=false&embed=screenshot.url';
+      // Captura guardada en deersystems.net (scripts/capturar-portafolio.mjs); sin ella, la de Microlink en vivo.
+      var live = 'https://api.microlink.io/?url=' + encodeURIComponent(p[3]) + '&screenshot=true&meta=false&embed=screenshot.url';
+      var shot = 'https://deersystems.net/img/proyectos/' + p[2] + '.webp';
       html += '<a class="card project" data-reveal style="--d:' + (i % 3) * 70 + 'ms" href="' + p[3] + '" target="_blank" rel="noopener">' +
         '<div class="project__thumb"><div class="project__fallback">' + p[2] + '</div>' +
-        '<img src="' + shot + '" alt="Captura de ' + p[1] + '" loading="lazy" onerror="this.remove()"></div>' +
+        '<img src="' + shot + '" alt="Captura de ' + p[1] + '" loading="lazy" data-live="' + live + '" onerror="if(this.dataset.live){this.src=this.dataset.live;this.dataset.live=\'\'}else{this.remove()}"></div>' +
         '<div class="project__info"><span class="project__plat project__plat--' + plat.toLowerCase() + '">' + plat + '</span>' +
         '<span class="project__name">' + p[1] + '</span><span class="project__url">' + p[2] + '</span></div></a>';
     });
