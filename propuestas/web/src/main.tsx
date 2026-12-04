@@ -4,6 +4,7 @@ import { AppFooter } from './AppVersion';
 import { Bell } from './Bell';
 import { PendingMeetingsBar } from './PendingMeetings';
 import { registerServiceWorker } from './Push';
+import { InstallButton, listenForInstall } from './Install';
 import { Tour, tourPostponed } from './Tour';
 import { PreviewBanner, ViewAsButton } from './ViewAs';
 import { api, loadChunk, match, navigate, useLocation, type Me } from './lib';
@@ -121,6 +122,7 @@ function Shell({ me, children, path, onTour }: { me: Me; children: React.ReactNo
             <button className="help-btn" data-tour="help" onClick={onTour} title="Ver el recorrido guiado" aria-label="Ver el recorrido guiado">
               ?
             </button>
+            <InstallButton />
             <Bell />
             {me.role === 'owner' && <ViewAsButton />}
             {me.role === 'owner' && (
@@ -275,6 +277,7 @@ function App() {
 
 reportVitals();
 registerServiceWorker();
+listenForInstall();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
