@@ -26,11 +26,18 @@ export const PROJECTS: Project[] = [
   { name: 'Licores Medellín', domain: 'licoresmedellin.com', url: 'https://licoresmedellin.com/', platform: 'Shopify', emoji: '🍷' },
   { name: 'Santiago Corazón', domain: 'santiagocorazon.org', url: 'https://santiagocorazon.org/', platform: 'Shopify', emoji: '❤️' },
   { name: 'Tom Lampert', domain: 'tomlampert.com', url: 'https://tomlampert.com/', platform: 'Shopify', emoji: '🎨' },
+  { name: 'PL Sportswear', domain: 'plsportswear.com', url: 'https://plsportswear.com/', platform: 'Shopify', emoji: '👕' },
   { name: 'Call to Action Plus', domain: 'calltoactionplus.com', url: 'https://calltoactionplus.com/', platform: 'React', emoji: '📣' },
   { name: 'Hesvor', domain: 'hesvor.com', url: 'https://www.hesvor.com/', platform: 'React', emoji: '⚡' },
   { name: 'Primo Team', domain: 'primoteam.com', url: 'https://primoteam.com/', platform: 'React', emoji: '🚀' },
 ];
 
+/** Captura guardada en el sitio (scripts/capturar-portafolio.mjs): se muestra fija, sin cargar el sitio en vivo. */
+export function savedShotUrl(domain: string) {
+  return `/img/proyectos/${domain}.webp`;
+}
+
+/** Respaldo mientras un sitio no tiene captura guardada: Microlink la toma en vivo. */
 export function screenshotUrl(url: string) {
   return `https://api.microlink.io/?url=${encodeURIComponent(url)}&screenshot=true&meta=false&embed=screenshot.url`;
 }

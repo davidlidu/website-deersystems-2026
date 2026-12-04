@@ -10254,3 +10254,18 @@ ul.scope-history__reason {
   opacity: 0.6;
   margin-left: 4px;
 }
+
+/* Abono parcial: el saldo pendiente, pequeño, debajo del estado. */
+.pill-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.pill-stack__note {
+  font: 500 0.7rem var(--font-mono, var(--font-body));
+  color: var(--mute);
+  white-space: nowrap;
+}

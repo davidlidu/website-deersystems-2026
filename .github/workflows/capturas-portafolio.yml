@@ -1,0 +1,43 @@
+# Toma las capturas del portafolio que faltan (public/img/proyectos/<dominio>.webp) y las guarda en el repositorio.
+# Corre al agregar un sitio en src/data/content.ts, o a mano desde Actions (con «todas» para repetirlas todas).
+name: Capturas del portafolio
+
+on:
+  push:
+    branches: [main]
+    paths: [src/data/content.ts, scripts/capturar-portafolio.mjs]
+  workflow_dispatch:
+    inputs:
+      todas:
+        description: Volver a capturar todos los sitios
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: capturas-portafolio
+  cancel-in-progress: false
+
+jobs:
+  capturas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Capturar
+        run: npm run capturas -- ${{ inputs.todas && '--todas' || '' }}
+        continue-on-error: true # si un sitio falla, se guardan los demás
+      - name: Guardar las capturas nuevas
+        run: |
+          git add public/img/proyectos
+          if git diff --cached --quiet; then echo "Sin capturas nuevas."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898297+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Portafolio: capturas de los sitios"
+          git push
