@@ -106,7 +106,7 @@ function layout(b: Block): { html: string; text: string } {
         ${b.footnote ? `<p style="margin:20px 0 0;font:400 13px/1.6 ${FONT};color:${C.mute}">${esc(b.footnote)}</p>` : ''}
       </td></tr>
       <tr><td style="padding:20px 4px 0;font:400 12px/1.6 ${FONT};color:${C.mute}">
-        Sistemas que conectan, soluciones que simplifican.<br>
+        Sistemas conectados que trabajan por ti.<br>
         <a href="${HOME_URL}" style="color:${C.cian};text-decoration:none">${esc(HOME_URL.replace(/^https?:\/\//, ''))}</a>
       </td></tr>
     </table>
@@ -552,7 +552,7 @@ export function proposalsOffer(p: {
         </table>
       </td></tr>
       <tr><td style="padding:20px 4px 0;font:400 12px/1.6 ${FONT};color:${C.mute}">
-        Sistemas que conectan, soluciones que simplifican.<br>
+        Sistemas conectados que trabajan por ti.<br>
         <a href="${HOME_URL}" style="color:${C.cian};text-decoration:none">${esc(HOME_URL.replace(/^https?:\/\//, ''))}</a>
       </td></tr>
     </table>

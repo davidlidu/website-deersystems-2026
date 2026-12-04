@@ -22,7 +22,7 @@ CONTACTO = {
     "web": "deersystems.net",
     "legal": "NIT 1036658641-8 · Persona natural",
 }
-ESLOGAN = "Sistemas que conectan, soluciones que simplifican."
+ESLOGAN = "Sistemas conectados que trabajan por ti."
 
 # Medios de pago (siempre, en COP y en USD). Se muestran en la diapositiva "Medios de pago" y en el cierre.
 # El QR de Bre-B va incrustado en la plantilla (window.DS_QR_PAGO); aquí solo se dice si se muestra.
@@ -39,7 +39,7 @@ MEDIOS_PAGO = {
 PRESENTA = "David Lidueñas Gil · DeerSystems"
 VIGENCIA = "30 días calendario"
 OG_IMAGE = {"url": "https://deersystems.net/img/og-image.png", "w": 1200, "h": 630,
-            "alt": "DeerSystems · Sistemas que conectan, soluciones que simplifican"}
+            "alt": "DeerSystems · Sistemas conectados que trabajan por ti"}
 
 TRAYECTORIA = {
     "role": "trayectoria",

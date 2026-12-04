@@ -15,7 +15,7 @@ export function Hero() {
       <div className="container hero__inner">
         <div className="hero__copy">
           <p className="eyebrow" data-reveal>
-            <span className="dot" /> Sistemas que conectan, soluciones que simplifican
+            <span className="dot" /> Sistemas conectados que trabajan por ti
           </p>
           <h1 className="display" data-reveal>
             Automatizamos los procesos que <span className="grad">frenan tu crecimiento</span>.

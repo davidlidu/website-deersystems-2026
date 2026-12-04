@@ -610,7 +610,7 @@ export function Footer({ base = '' }: { base?: string }) {
       <div className="container footer__inner">
         <div className="footer__brand">
           <Wordmark size={32} />
-          <p className="footer__slogan">Sistemas que conectan, soluciones que simplifican.</p>
+          <p className="footer__slogan">Sistemas conectados que trabajan por ti.</p>
         </div>
         <nav className="footer__nav" aria-label="Pie de página">
           <a href={`${base}#servicios`}>Servicios</a>
