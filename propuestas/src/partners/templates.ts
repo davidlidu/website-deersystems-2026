@@ -693,7 +693,6 @@ const TRAYECTORIA = {
     {
       label: 'WordPress',
       items: [
-        ['MercadoLibre Experience', 'https://mercadolibreexperience.com.co'],
         ['Latam Motos', 'https://latammotos.com'],
         ['Propiedades Nakama', 'https://propiedadesnakama.com'],
         ['Frotex', 'https://frotex.com'],
@@ -708,6 +707,7 @@ const TRAYECTORIA = {
         ['Licores Medellín', 'https://licoresmedellin.com'],
         ['Santiago Corazón', 'https://santiagocorazon.org'],
         ['Tom Lampert', 'https://tomlampert.com'],
+        ['PL Sportswear', 'https://plsportswear.com'],
       ],
     },
     {
@@ -716,6 +716,7 @@ const TRAYECTORIA = {
         ['Call to Action Plus', 'https://calltoactionplus.com'],
         ['Hesvor', 'https://hesvor.com'],
         ['Primo Team', 'https://primoteam.com'],
+        ['Plan Libre', 'https://www.planlibre.co'],
       ],
     },
   ],

@@ -52,7 +52,6 @@ TRAYECTORIA = {
     ],
     "groups": [
         {"label": "WordPress", "items": [
-            ["MercadoLibre Experience", "https://mercadolibreexperience.com.co"],
             ["Latam Motos", "https://latammotos.com"],
             ["Propiedades Nakama", "https://propiedadesnakama.com"],
             ["Frotex", "https://frotex.com"],
@@ -61,11 +60,13 @@ TRAYECTORIA = {
         {"label": "Shopify · E-Commerce", "variant": "ai", "items": [
             ["Licores Medellín", "https://licoresmedellin.com"],
             ["Santiago Corazón", "https://santiagocorazon.org"],
-            ["Tom Lampert", "https://tomlampert.com"]]},
+            ["Tom Lampert", "https://tomlampert.com"],
+            ["PL Sportswear", "https://plsportswear.com"]]},
         {"label": "React", "items": [
             ["Call to Action Plus", "https://calltoactionplus.com"],
             ["Hesvor", "https://hesvor.com"],
-            ["Primo Team", "https://primoteam.com"]]},
+            ["Primo Team", "https://primoteam.com"],
+            ["Plan Libre", "https://www.planlibre.co"]]},
     ],
     "tags": ["Portafolio en deersystems.net"],
 }

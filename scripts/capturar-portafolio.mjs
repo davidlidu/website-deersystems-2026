@@ -12,9 +12,13 @@ import { chromium } from 'playwright';
 const OUT = 'public/img/proyectos';
 const todas = process.argv.includes('--todas');
 
-// Lee los proyectos de src/data/content.ts (dominio y URL de cada uno).
+// Lee los proyectos de src/data/content.ts (dominio y URL de cada uno). Los marcados `capture: false` se saltan
+// hasta que se confirme que ya se les puede tomar captura.
 const src = readFileSync('src/data/content.ts', 'utf8');
-const proyectos = [...src.matchAll(/domain:\s*'([^']+)',\s*url:\s*'([^']+)'/g)].map(([, domain, url]) => ({ domain, url }));
+const proyectos = src
+  .split('\n')
+  .filter((l) => !/capture:\s*false/.test(l))
+  .flatMap((l) => [...l.matchAll(/domain:\s*'([^']+)',\s*url:\s*'([^']+)'/g)].map(([, domain, url]) => ({ domain, url })));
 
 mkdirSync(OUT, { recursive: true });
 // Dominios sueltos (p. ej. `npm run capturas -- plsportswear.com`): se vuelven a capturar solo esos.

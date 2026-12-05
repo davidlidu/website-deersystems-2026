@@ -72,7 +72,13 @@ function Totals({ payments }: { payments: Payment[] }) {
 }
 
 function StatusPill({ p }: { p: Payment }) {
-  if (p.paid) return <span className="pill pill--completada">Pagado el {formatDate(p.paidAt)}</span>;
+  if (p.paid)
+    return (
+      <span className="pill pill--completada" title={p.paidByInvoice ? 'Pagada con los abonos registrados en su cuenta de cobro.' : undefined}>
+        Pagado el {formatDate(p.paidAt)}
+        {p.paidByInvoice && p.invoiceNumber ? ` · CC ${p.invoiceNumber}` : ''}
+      </span>
+    );
   if (p.dueDate && p.dueDate < today()) return <span className="pill pill--bloqueada">Vencido</span>;
   return <span className="pill pill--pendiente">Pendiente</span>;
 }
@@ -222,7 +228,7 @@ function PaymentRow({
     <div className={`pay-row${p.paid ? ' is-paid' : ''}`}>
       <div className="pay-row__fields">
         <label className="check check--chip pay-row__check" title={p.paid ? 'Desmarcar' : 'Marcar como pagado'}>
-          <input type="checkbox" checked={p.paid || marking} disabled={busy} onChange={() => (p.paid ? unpay() : setMarking(!marking))} />
+          <input type="checkbox" checked={p.paid || marking} disabled={busy || !!p.paidByInvoice} onChange={() => (p.paid ? unpay() : setMarking(!marking))} />
           Pagado
         </label>
         <span className="input pay-row__label">

@@ -13,6 +13,8 @@ export type Project = {
   url: string;
   platform: Platform;
   emoji: string;
+  /** false: todavía sin captura (ni guardada ni en vivo); se muestra el emoji hasta confirmarla. */
+  capture?: false;
 };
 
 // Portafolio tomado de la Propuesta Comercial DeerSystems 2026.
@@ -29,6 +31,7 @@ export const PROJECTS: Project[] = [
   { name: 'Call to Action Plus', domain: 'calltoactionplus.com', url: 'https://calltoactionplus.com/', platform: 'React', emoji: '📣' },
   { name: 'Hesvor', domain: 'hesvor.com', url: 'https://www.hesvor.com/', platform: 'React', emoji: '⚡' },
   { name: 'Primo Team', domain: 'primoteam.com', url: 'https://primoteam.com/', platform: 'React', emoji: '🚀' },
+  { name: 'Plan Libre', domain: 'planlibre.co', url: 'https://www.planlibre.co/', platform: 'React', emoji: '🗺️', capture: false },
 ];
 
 /** Captura guardada en el sitio (scripts/capturar-portafolio.mjs): se muestra fija, sin cargar el sitio en vivo. */
