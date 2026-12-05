@@ -1267,11 +1267,12 @@ tbody tr:hover td{background:rgba(255,255,255,.035)}
         '<div class="stats">' + s.stats.map(function(x){ return '<div class="rv">' + fig(x.figure) + '<p class="caption">' + esc(x.label) + '</p></div>'; }).join('') + '</div>' +
         '<div class="showcase">' + s.groups.map(function(g){
           return '<section><p class="eyebrow showcase__label rv">' + esc(g.label) + '</p><div class="showcase__grid">' + g.items.map(function(it){
-            var h = host(it[1]);
+            // La captura viene en el tercer dato (null: sin captura); si no viene, la de deersystems.net por dominio.
+            var h = host(it[1]), img = it.length > 2 ? it[2] : (h ? 'https://deersystems.net/img/proyectos/' + h + '.webp' : null);
             return '<a class="site rv" href="' + esc(safeHref(it[1])) + '" target="_blank" rel="noopener" title="' + esc(it[0]) + ' · ' + esc(h) + '">' +
               '<span class="site__bar" aria-hidden="true"><i></i><i></i><i></i></span>' +
               '<span class="site__shot"><span class="site__fallback" aria-hidden="true">' + esc(initials(it[0])) + '</span>' +
-              (h ? '<img src="https://deersystems.net/img/proyectos/' + esc(h) + '.webp" alt="Captura de ' + esc(it[0]) + '" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
+              (img && /^https:\/\//.test(img) ? '<img src="' + esc(img) + '" alt="Captura de ' + esc(it[0]) + '" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
               '</span><span class="site__name">' + esc(it[0]) + '<span aria-hidden="true">↗</span></span></a>';
           }).join('') + '</div></section>';
         }).join('') + '</div>';

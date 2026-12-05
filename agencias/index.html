@@ -817,23 +817,40 @@ document.documentElement.classList.add('js');
     ['React', 'Primo Team', 'primoteam.com', 'https://primoteam.com/'],
     ['React', 'Plan Libre', 'planlibre.co', 'https://www.planlibre.co/', 'sin-captura']
   ];
-  var root = document.getElementById('portfolio'), html = '';
-  ['WordPress', 'Shopify', 'React'].forEach(function (plat) {
-    html += '<div class="port-cat" data-reveal>' + plat + '</div><div class="grid grid--3">';
-    P.filter(function (p) { return p[0] === plat; }).forEach(function (p, i) {
-      // Captura guardada en deersystems.net (scripts/capturar-portafolio.mjs); sin ella, la de Microlink en vivo.
-      var live = 'https://api.microlink.io/?url=' + encodeURIComponent(p[3]) + '&screenshot=true&meta=false&embed=screenshot.url';
-      var shot = 'https://deersystems.net/img/proyectos/' + p[2] + '.webp';
-      html += '<a class="card project" data-reveal style="--d:' + (i % 3) * 70 + 'ms" href="' + p[3] + '" target="_blank" rel="noopener">' +
-        '<div class="project__thumb"><div class="project__fallback">' + p[2] + '</div>' +
-        (p[4] === 'sin-captura' ? '' : '<img src="' + shot + '" alt="Captura de ' + p[1] + '" loading="lazy" data-live="' + live + '" onerror="if(this.dataset.live){this.src=this.dataset.live;this.dataset.live=\'\'}else{this.remove()}">') + '</div>' +
-        '<div class="project__info"><span class="project__plat project__plat--' + plat.toLowerCase() + '">' + plat + '</span>' +
-        '<span class="project__name">' + p[1] + '</span><span class="project__url">' + p[2] + '</span></div></a>';
+  var root = document.getElementById('portfolio');
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  // p: [plataforma, nombre, dominio, url, captura]. captura: 'sin-captura' o null → ninguna; una URL → esa primero.
+  function render(P) {
+    var html = '';
+    ['WordPress', 'Shopify', 'React'].forEach(function (plat) {
+      var items = P.filter(function (p) { return p[0] === plat; });
+      if (!items.length) return;
+      html += '<div class="port-cat" data-reveal>' + plat + '</div><div class="grid grid--3">';
+      items.forEach(function (p, i) {
+        // La captura de Partners; luego la guardada en deersystems.net; luego la de Microlink en vivo.
+        var none = p[4] === 'sin-captura' || p[4] === null;
+        var srcs = none ? [] : [p[4], 'https://deersystems.net/img/proyectos/' + p[2] + '.webp',
+          'https://api.microlink.io/?url=' + encodeURIComponent(p[3]) + '&screenshot=true&meta=false&embed=screenshot.url']
+          .filter(function (u) { return typeof u === 'string' && /^https:\/\//.test(u); });
+        html += '<a class="card project" data-reveal style="--d:' + (i % 3) * 70 + 'ms" href="' + esc(p[3]) + '" target="_blank" rel="noopener">' +
+          '<div class="project__thumb"><div class="project__fallback">' + esc(p[2]) + '</div>' +
+          (srcs.length ? '<img src="' + esc(srcs[0]) + '" alt="Captura de ' + esc(p[1]) + '" loading="lazy" data-next="' + esc(srcs.slice(1).join(' ')) + '" onerror="var n=this.dataset.next.split(\' \').filter(Boolean);if(n.length){this.dataset.next=n.slice(1).join(\' \');this.src=n[0]}else{this.remove()}">' : '') + '</div>' +
+          '<div class="project__info"><span class="project__plat project__plat--' + plat.toLowerCase() + '">' + plat + '</span>' +
+          '<span class="project__name">' + esc(p[1]) + '</span><span class="project__url">' + esc(p[2]) + '</span></div></a>';
+      });
+      html += '</div>';
     });
-    html += '</div>';
-  });
-  root.innerHTML = html;
-  root.querySelectorAll('[data-reveal]').forEach(function (e) { e.classList.add('in'); });
+    root.innerHTML = html;
+    root.querySelectorAll('[data-reveal]').forEach(function (e) { e.classList.add('in'); });
+  }
+  render(P);
+  // El portafolio se edita en Partners: si responde, reemplaza la lista de arriba.
+  fetch('https://partners.deersystems.net/api/public/portafolio').then(function (r) { return r.ok ? r.json() : null; }).then(function (b) {
+    var list = ((b && b.projects) || []).filter(function (x) {
+      return x && typeof x.name === 'string' && typeof x.domain === 'string' && /^https?:\/\//.test(x.url) && ['WordPress', 'Shopify', 'React'].indexOf(x.platform) >= 0;
+    }).map(function (x) { return [x.platform, x.name, x.domain, x.url, typeof x.image === 'string' ? x.image : null]; });
+    if (list.length) render(list);
+  }).catch(function () {});
 })();
 
 /* Hero espacial: campo de estrellas con parallax, destellos y estrellas fugaces */

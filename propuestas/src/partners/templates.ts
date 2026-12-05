@@ -13,6 +13,7 @@ import { setProposalClient } from './approvals.ts';
 import type { Viewer } from './auth.ts';
 import { requireOwner, str } from './common.ts';
 import * as db from './db.ts';
+import { trayectoriaGroups } from './portfolio.ts';
 import { linkProposal } from './inbox.ts';
 
 /**
@@ -899,7 +900,8 @@ export function proposalData(d: TemplateData, date = new Date(), nro = String(10
       callout: { eyebrow: 'Ten en cuenta', text: 'Las fechas exactas se acuerdan al aprobar, según la disponibilidad de los insumos que nos entregues.' },
     });
   }
-  slides.push(structuredClone(TRAYECTORIA));
+  // Los sitios salen del portafolio que se edita en Partners (con su captura).
+  slides.push({ ...structuredClone(TRAYECTORIA), groups: trayectoriaGroups() });
   slides.push({
     role: 'cierre',
     type: 'closing',
