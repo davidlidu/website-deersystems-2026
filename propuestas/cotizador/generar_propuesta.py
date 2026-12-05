@@ -10,7 +10,7 @@ Uso:
 - Valida la estructura y la coherencia de horas y precios. Si algo falla, NO genera el
   archivo y lista todos los errores para corregirlos en contenido.json.
 """
-import json, re, sys, pathlib, unicodedata, datetime, calendar
+import json, os, re, sys, pathlib, unicodedata, datetime, calendar
 
 # --------------------------------------------------------------------------
 # Datos fijos de DeerSystems (no van en contenido.json)
@@ -70,6 +70,18 @@ TRAYECTORIA = {
     ],
     "tags": ["Portafolio en deersystems.net"],
 }
+
+# En Partners, los sitios de la trayectoria salen del portafolio que se edita ahí: llegan en un JSON con los grupos
+# ([nombre, url, captura|None] por plataforma). Sin él (en el computador), se usan los de arriba.
+def _portafolio():
+    ruta = os.environ.get("COTIZADOR_PORTAFOLIO")
+    if not ruta: return
+    try:
+        grupos = json.loads(pathlib.Path(ruta).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(grupos, list) and grupos: TRAYECTORIA["groups"] = grupos
+_portafolio()
 
 # role -> (type, etiqueta del menú)
 ROLES = {

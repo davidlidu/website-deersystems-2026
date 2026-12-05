@@ -210,12 +210,18 @@ function stepsFor(me: Me): Step[] {
       title: 'Bienvenido a DeerSystems Partners 👋',
       body: 'De la propuesta aprobada a la entrega: proyecto, reuniones, entregas, avances y cobros. Lo principal en un minuto.',
     },
-    {
-      target: 'nav-/propuestas',
-      title: 'Propuestas',
-      body: 'Publica propuestas y sus versiones. Al aprobarse, la IA arma el proyecto: fases, tareas, entregas y reuniones.',
-    },
     { page: 'home', target: 'nav-/', title: 'Clientes y proyectos', body: 'Los proyectos en marcha con su avance. Vamos a abrir uno.' },
+    {
+      page: 'home',
+      target: 'clients-tabs',
+      title: 'Propuestas',
+      body: 'Dentro de Clientes: publica propuestas y sus versiones. Al aprobarse, la IA arma el proyecto: fases, tareas, entregas y reuniones.',
+    },
+    {
+      target: 'nav-/portafolio',
+      title: 'Portafolio',
+      body: 'Los sitios que has hecho. Lo que cambies aquí se ve en deersystems.net, en la página de agencias y en la trayectoria de las propuestas.',
+    },
     ...projectSteps(me),
     {
       page: 'home',

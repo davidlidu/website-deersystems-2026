@@ -21,6 +21,7 @@ const ClientPage = lazy(() => loadChunk(() => import('./pages/Client')).then((m)
 const ProjectPage = lazy(() => loadChunk(() => import('./pages/Project')).then((m) => ({ default: m.ProjectPage })));
 const MeetingsPage = lazy(() => loadChunk(() => import('./pages/Meetings')).then((m) => ({ default: m.MeetingsPage })));
 const MeetingReviewPage = lazy(() => loadChunk(() => import('./pages/Meetings')).then((m) => ({ default: m.MeetingReviewPage })));
+const PortfolioPage = lazy(() => loadChunk(() => import('./pages/Portfolio')).then((m) => ({ default: m.PortfolioPage })));
 const ProposalsPage = lazy(() => loadChunk(() => import('./pages/Proposals')).then((m) => ({ default: m.ProposalsPage })));
 const CalendarPage = lazy(() => loadChunk(() => import('./pages/Calendar')).then((m) => ({ default: m.CalendarPage })));
 const PendingMeetingsPage = lazy(() => loadChunk(() => import('./pages/PendingMeetings')).then((m) => ({ default: m.PendingMeetingsPage })));
@@ -81,18 +82,18 @@ function Nav({ me, path }: { me: Me; path: string }) {
           ['/calendario', 'Calendario'],
           ...(me.role === 'owner'
             ? ([
-                ['/propuestas', 'Propuestas'],
                 ['/facturacion', 'Facturación'],
+                ['/portafolio', 'Portafolio'],
               ] as [string, string][])
             : []),
         ];
   return (
     <nav className="nav" aria-label="Principal">
       {items.map(([to, label]) => {
-        // Clientes agrupa también las reuniones, los formularios y los correos; Facturación, las cuentas de cobro.
+        // Clientes agrupa también las propuestas, las reuniones, los formularios y los correos; Facturación, las cuentas de cobro.
         const active =
           to === '/'
-            ? path === '/' || path.startsWith('/clientes') || path.startsWith('/proyectos') || path.startsWith('/reuniones') || path.startsWith('/formularios') || path.startsWith('/correos')
+            ? path === '/' || path.startsWith('/clientes') || path.startsWith('/proyectos') || path.startsWith('/propuestas') || path.startsWith('/reuniones') || path.startsWith('/formularios') || path.startsWith('/correos')
             : to === '/facturacion'
               ? path.startsWith('/facturacion') || path.startsWith('/cuentas-de-cobro')
               : path.startsWith(to);
@@ -179,6 +180,7 @@ function Routes({ me, path }: { me: Me; path: string }) {
   }
   if (me.role === 'owner') {
     if (path === '/propuestas') return <ProposalsPage />;
+    if (path === '/portafolio') return <PortfolioPage />;
     if ((m = match('/propuestas/:id/aprobar', path))) return <ApprovePage proposalId={Number(m.id)} />;
     if (path === '/reuniones') return <MeetingsPage />;
     if ((m = match('/reuniones/:id', path))) return <MeetingReviewPage id={Number(m.id)} />;

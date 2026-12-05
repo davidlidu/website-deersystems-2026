@@ -55,6 +55,7 @@ import { handleFinance, projectTrm, todayBogota } from './finance.ts';
 import { handleImport } from './import-smartbilling.ts';
 import { handleOnlinePayments, handleWompiWebhook } from './online-payments.ts';
 import { createPayments, handlePayments } from './payments.ts';
+import { handlePortfolio, handlePublicPortfolio } from './portfolio.ts';
 import * as notifications from './notify.ts';
 import { handleWork } from './work.ts';
 import { handleReports } from './reports.ts';
@@ -1475,6 +1476,7 @@ choquen con el cambio. Responde SOLO con JSON: { "text": "las instrucciones adic
   if (await handleClientDocs(route, id, req, res, v, url)) return;
   if (await handleClosing(route, id, req, res, v)) return;
   if (await handlePayments(route, id, req, res, v)) return;
+  if (await handlePortfolio(route, req, res, v, url)) return;
   if (await handleFinance(route, id, req, res, v, url)) return;
   if (await handleBilling(route, id, req, res, v, url)) return;
   if (await handleScheduled(route, id, req, res, v, url)) return;
@@ -1501,6 +1503,8 @@ export async function handlePartners(req: IncomingMessage, res: ServerResponse, 
   if (path === '/api/webhooks/wompi' && req.method === 'POST') return handleWompiWebhook(req, res);
   // Conector MCP para Claude y su autorización OAuth (token Bearer, sin cookies).
   if (await handleMcpHttp(req, res, url)) return;
+  // Portafolio público: lo leen el sitio web y la página de agencias (y sus capturas).
+  if (path === '/api/public/portafolio' || path.startsWith('/portafolio-img/')) return handlePublicPortfolio(req, res, path);
   // Formularios que el cliente llena con su enlace, sin iniciar sesión (el enlace es la llave).
   if (path.startsWith('/api/public/forms/')) return handlePublicForms(req, res, url, PARTNERS_ORIGIN);
   // Documentos de la documentación del cliente con enlace público: sin iniciar sesión (el enlace es la llave).

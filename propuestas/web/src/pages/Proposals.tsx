@@ -4,6 +4,7 @@ import { Empty, ErrorBox, Link, Loading, PageHead, useAction, useToast } from '.
 import { SendProposalsDialog, type ReplyTo } from './ProposalSend';
 import { ProposalTemplates } from './ProposalTemplates';
 import { QuoteRequests, type QuoteRequest, type RequestDraft } from './QuoteRequests';
+import { ClientsTabs } from './Home';
 
 export interface ProposalRow {
   id: number;
@@ -409,6 +410,7 @@ export function ProposalsPage() {
 
   return (
     <>
+      <ClientsTabs active="propuestas" />
       <PageHead
         eyebrow="Propuestas"
         title={

@@ -9,6 +9,7 @@ import * as pdb from '../db.ts';
 import * as proposals from '../proposals.ts';
 import { checkSlug, slugify } from '../storage.ts';
 import { setProposalClient } from './approvals.ts';
+import { trayectoriaGroups } from './portfolio.ts';
 import { plantillaActiva } from './templates.ts';
 
 /**
@@ -69,10 +70,12 @@ export async function generar(contenido: unknown): Promise<Resultado> {
   try {
     await writeFile(join(tmp, 'contenido.json'), JSON.stringify(contenido, null, 2));
     await writeFile(join(tmp, 'plantilla-propuesta.html'), plantillaActiva());
+    // Los sitios de la trayectoria: los del portafolio de Partners (el generador los lee de COTIZADOR_PORTAFOLIO).
+    await writeFile(join(tmp, 'portafolio.json'), JSON.stringify(trayectoriaGroups()));
     const out = join(tmp, 'out');
     await mkdir(out);
     const { code, stdout, stderr } = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-      execFile(PYTHON, ['-I', GENERADOR, join(tmp, 'contenido.json'), join(tmp, 'plantilla-propuesta.html'), out], { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 }, (err, so, se) =>
+      execFile(PYTHON, ['-I', GENERADOR, join(tmp, 'contenido.json'), join(tmp, 'plantilla-propuesta.html'), out], { timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, COTIZADOR_PORTAFOLIO: join(tmp, 'portafolio.json') } }, (err, so, se) =>
         resolve({ code: err ? (typeof (err as any).code === 'number' ? (err as any).code : 1) : 0, stdout: String(so), stderr: String(se) }),
       );
     });

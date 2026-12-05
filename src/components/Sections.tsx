@@ -7,6 +7,8 @@ import {
   WHATSAPP_DISPLAY,
   screenshotUrl,
   savedShotUrl,
+  loadPortfolio,
+  type Project,
   whatsappLink,
   type Platform,
 } from '../data/content';
@@ -299,23 +301,29 @@ export function Sectors() {
 
 const FILTERS: Array<'Todos' | Platform> = ['Todos', 'WordPress', 'Shopify', 'React'];
 
-// Primero la captura guardada; si aún no existe, la de Microlink; si tampoco, el emoji.
-function ProjectShot({ url, domain, name, emoji, capture }: { url: string; domain: string; name: string; emoji: string; capture?: false }) {
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>(capture === false ? 'error' : 'loading');
-  const [live, setLive] = useState(false);
+// La captura elegida en Partners; si no carga (o aún no llega el portafolio), la guardada en el sitio; luego la de
+// Microlink; si tampoco, el emoji. Con image null (sin captura por ahora) va directo al emoji.
+function ProjectShot({ url, domain, name, emoji, capture, image }: Pick<Project, 'url' | 'domain' | 'name' | 'emoji' | 'capture' | 'image'>) {
+  const none = capture === false || image === null;
+  const sources = none ? [] : [...(image ? [image] : []), savedShotUrl(domain), screenshotUrl(url)];
+  const [step, setStep] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const src = sources[step];
+  const state = !src ? 'error' : loaded ? 'ok' : 'loading';
   return (
     <div className={`project__shot project__shot--${state}`}>
       <div className="project__fallback" aria-hidden="true">
         <span>{emoji}</span>
       </div>
-      {state !== 'error' && (
+      {src && (
         <img
-          src={live ? screenshotUrl(url) : savedShotUrl(domain)}
+          key={src}
+          src={src}
           alt={`Captura del sitio ${name}`}
           loading="lazy"
           decoding="async"
-          onLoad={() => setState('ok')}
-          onError={() => (live ? setState('error') : setLive(true))}
+          onLoad={() => setLoaded(true)}
+          onError={() => setStep((n) => n + 1)}
         />
       )}
     </div>
@@ -324,7 +332,14 @@ function ProjectShot({ url, domain, name, emoji, capture }: { url: string; domai
 
 export function Projects() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('Todos');
-  const list = filter === 'Todos' ? PROJECTS : PROJECTS.filter((p) => p.platform === filter);
+  // El de content.ts se muestra de una vez; el de Partners (donde se edita) lo reemplaza al llegar.
+  const [projects, setProjects] = useState<Project[]>(PROJECTS);
+  useEffect(() => {
+    const ctl = new AbortController();
+    loadPortfolio(ctl.signal).then((p) => p && setProjects(p));
+    return () => ctl.abort();
+  }, []);
+  const list = filter === 'Todos' ? projects : projects.filter((p) => p.platform === filter);
   return (
     <section id="proyectos" className="section">
       <div className="container">
@@ -348,7 +363,7 @@ export function Projects() {
             >
               {f}
               <span className="mono">
-                {f === 'Todos' ? PROJECTS.length : PROJECTS.filter((p) => p.platform === f).length}
+                {f === 'Todos' ? projects.length : projects.filter((p) => p.platform === f).length}
               </span>
             </button>
           ))}
@@ -362,7 +377,7 @@ export function Projects() {
                 <span />
                 <em className="mono">{p.domain}</em>
               </div>
-              <ProjectShot url={p.url} domain={p.domain} name={p.name} emoji={p.emoji} capture={p.capture} />
+              <ProjectShot key={`${p.domain}:${p.image ?? ''}`} url={p.url} domain={p.domain} name={p.name} emoji={p.emoji} capture={p.capture} image={p.image} />
               <div className="project__meta">
                 <div>
                   <h3 className="h4">{p.name}</h3>
