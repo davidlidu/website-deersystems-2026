@@ -524,6 +524,8 @@ export interface Payment {
   dueDate: string | null;
   paid: boolean;
   paidAt: string | null;
+  /** Pagada con los abonos de su cuenta de cobro (no con un abono propio de la cuota). */
+  paidByInvoice?: boolean;
   /** Cuenta de cobro que generó la cuota (si la tiene). */
   invoiceId: number | null;
   invoiceNumber: string | null;

@@ -829,10 +829,6 @@
       "label": "WordPress",
       "items": [
        [
-        "MercadoLibre Experience",
-        "https://mercadolibreexperience.com.co"
-       ],
-       [
         "Latam Motos",
         "https://latammotos.com"
        ],
@@ -869,6 +865,10 @@
        [
         "Tom Lampert",
         "https://tomlampert.com"
+       ],
+       [
+        "PL Sportswear",
+        "https://plsportswear.com"
        ]
       ]
      },
@@ -886,6 +886,10 @@
        [
         "Primo Team",
         "https://primoteam.com"
+       ],
+       [
+        "Plan Libre",
+        "https://www.planlibre.co"
        ]
       ]
      }

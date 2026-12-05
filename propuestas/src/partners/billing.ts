@@ -439,6 +439,50 @@ function allocate(receiptId: number, amountCop: number, invoiceIds: number[]): v
   }
 }
 
+/**
+ * Cuotas de un proyecto asociadas a una cuenta de cobro que se pagó con abonos a la cuenta (no a la cuota): se marcan
+ * pagadas con la fecha del último abono, sin crear otro abono, porque el ingreso ya está en los de la cuenta.
+ * Si la cuenta deja de estar pagada (se borró o anuló un abono, o se anuló la cuenta), vuelven a pendientes.
+ * Una cuota pagada «por su cuenta de cobro» es la que está pagada, tiene cuenta y no tiene abono propio.
+ */
+export function reconcileInvoicePayments(where: { projectId?: number; clientId?: number } = {}): void {
+  const filter = where.projectId ? 'AND p.project_id = ?' : where.clientId ? 'AND pr.client_id = ?' : '';
+  const args = where.projectId ? [where.projectId] : where.clientId ? [where.clientId] : [];
+  const rows = sqlite
+    .prepare(
+      `SELECT p.id, p.paid, p.invoice_id, p.amount, p.currency FROM payments p JOIN projects pr ON pr.id = p.project_id
+        WHERE p.invoice_id IS NOT NULL ${filter}`,
+    )
+    .all(...args) as { id: number; paid: number; invoice_id: number; amount: number; currency: string }[];
+  const now = new Date().toISOString();
+  for (const p of rows) {
+    const inv = getInvoice(p.invoice_id);
+    const covered = !!inv && inv.status !== 'anulada' && appliedTo(inv.id) >= inv.total_cop - 0.5 && inv.total_cop > 0;
+    const own = !!receiptForPayment(p.id);
+    if (!p.paid && covered) {
+      const last = sqlite
+        .prepare(
+          `SELECT MAX(d) AS d FROM (SELECT date AS d FROM receipts WHERE invoice_id = ?
+             UNION ALL SELECT r.date FROM receipt_invoices ri JOIN receipts r ON r.id = ri.receipt_id WHERE ri.invoice_id = ?)`,
+        )
+        .get(inv!.id, inv!.id) as { d: string | null };
+      sqlite
+        .prepare('UPDATE payments SET paid = 1, paid_at = ?, amount_cop = ?, trm = NULL, updated_at = ? WHERE id = ?')
+        .run(last.d ?? inv!.date, p.currency === 'COP' ? p.amount : null, now, p.id);
+    } else if (p.paid && !own && !covered) {
+      sqlite.prepare('UPDATE payments SET paid = 0, paid_at = NULL, amount_cop = NULL, trm = NULL, updated_at = ? WHERE id = ?').run(now, p.id);
+    }
+  }
+}
+
+/** ¿La cuota ya está pagada por los abonos de su cuenta de cobro? Entonces no lleva abono propio. */
+export function paidByInvoice(paymentId: number): boolean {
+  const p = sqlite.prepare('SELECT invoice_id FROM payments WHERE id = ?').get(paymentId) as { invoice_id: number | null } | undefined;
+  if (!p?.invoice_id || receiptForPayment(paymentId)) return false;
+  const inv = getInvoice(p.invoice_id);
+  return !!inv && inv.status !== 'anulada' && appliedTo(inv.id) >= inv.total_cop - 0.5 && inv.total_cop > 0;
+}
+
 function invoiceSummary(r: InvoiceRow) {
   const client = db.getClient(r.client_id);
   const applied = appliedTo(r.id);
@@ -913,6 +957,7 @@ export function projectPlan(clientId: number, v: Viewer) {
   let usdWithoutTrm = 0;
   let usdPaidWithoutTrm = 0;
   const upcoming: { label: string; projectName: string; dueDate: string | null; amount: number; currency: string; amountCop: number | null }[] = [];
+  reconcileInvoicePayments({ clientId });
   for (const p of projects) {
     const trm = projectTrm(p.id)?.trm ?? null;
     const rows = sqlite.prepare('SELECT * FROM payments WHERE project_id = ? ORDER BY position, id').all(p.id) as {

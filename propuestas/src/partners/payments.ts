@@ -70,8 +70,10 @@ if (!(sqlite.prepare('PRAGMA table_info(payments)').all() as { name: string }[])
 
 const now = () => new Date().toISOString();
 const get = (id: number) => sqlite.prepare('SELECT * FROM payments WHERE id = ?').get(id) as Row | undefined;
-const listFor = (projectId: number) =>
-  sqlite.prepare('SELECT * FROM payments WHERE project_id = ? ORDER BY position, id').all(projectId) as unknown as Row[];
+const listFor = (projectId: number) => {
+  billing.reconcileInvoicePayments({ projectId }); // cuotas cuya cuenta de cobro ya se pagó
+  return sqlite.prepare('SELECT * FROM payments WHERE project_id = ? ORDER BY position, id').all(projectId) as unknown as Row[];
+};
 
 export interface PaymentInput {
   label: string;
@@ -128,6 +130,8 @@ function view(r: Row, v: Viewer) {
     dueDate: r.due_date,
     paid: !!r.paid,
     paidAt: r.paid_at,
+    // Pagada con los abonos de su cuenta de cobro (no con un abono propio).
+    paidByInvoice: !!r.paid && billing.paidByInvoice(r.id),
     // Lo del Gestor (pesos recibidos, TRM, sincronización) es solo para ti.
     invoiceId: r.invoice_id,
     invoiceNumber: r.invoice_id ? (billing.getInvoice(r.invoice_id)?.number ?? null) : null,
@@ -152,6 +156,8 @@ function visiblePayment(id: number, v: Viewer): Row {
  */
 async function syncPaid(r: Row, opts: { sync?: boolean } = {}): Promise<Row> {
   if (!r.paid) return r;
+  // Pagada por los abonos de su cuenta de cobro: el ingreso ya está ahí; otro abono lo duplicaría.
+  if (billing.paidByInvoice(r.id)) return r;
   const project = db.getProject(r.project_id)!;
   const current = billing.receiptForPayment(r.id);
   const saved = billing.saveReceipt(
@@ -177,9 +183,12 @@ async function syncPaid(r: Row, opts: { sync?: boolean } = {}): Promise<Row> {
   return get(r.id)!;
 }
 
+// Al registrar o editar un abono, las cuotas de su cuenta de cobro quedan al día (y al arrancar, todas).
+billing.receiptSavedHooks.push((clientId) => billing.reconcileInvoicePayments({ clientId }));
+
 // Antes de los abonos, el estado de sincronización vivía en la cuota: se pasa a su abono, con la misma referencia.
 for (const r of sqlite.prepare('SELECT * FROM payments WHERE paid = 1').all() as unknown as Row[]) {
-  if (billing.receiptForPayment(r.id)) continue;
+  if (billing.receiptForPayment(r.id) || billing.paidByInvoice(r.id)) continue;
   const project = db.getProject(r.project_id);
   if (!project) continue;
   const saved = billing.saveReceipt(
@@ -345,6 +354,8 @@ export async function handlePayments(route: string, id: number, req: IncomingMes
       const r = visiblePayment(id, v);
       const body = await readJson(req);
       if (body.paid === false) {
+        if (billing.paidByInvoice(r.id))
+          throw new HttpError(409, 'Esta cuota está pagada con los abonos de su cuenta de cobro. Para dejarla pendiente, quita el abono de la cuenta o desasóciala.');
         // Primero se quita el abono (y su ingreso del Gestor); si el Gestor falla, la cuota sigue pagada.
         const receipt = billing.receiptForPayment(r.id);
         if (receipt) await billing.deleteReceipt(receipt);
@@ -425,3 +436,6 @@ export async function handlePayments(route: string, id: number, req: IncomingMes
   }
   return false;
 }
+
+// Cuotas cuya cuenta de cobro ya estaba pagada antes de este cambio.
+billing.reconcileInvoicePayments();

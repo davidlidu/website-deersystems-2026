@@ -814,7 +814,8 @@ document.documentElement.classList.add('js');
     ['Shopify', 'PL Sportswear', 'plsportswear.com', 'https://plsportswear.com/'],
     ['React', 'Call to Action Plus', 'calltoactionplus.com', 'https://calltoactionplus.com/'],
     ['React', 'Hesvor', 'hesvor.com', 'https://www.hesvor.com/'],
-    ['React', 'Primo Team', 'primoteam.com', 'https://primoteam.com/']
+    ['React', 'Primo Team', 'primoteam.com', 'https://primoteam.com/'],
+    ['React', 'Plan Libre', 'planlibre.co', 'https://www.planlibre.co/', 'sin-captura']
   ];
   var root = document.getElementById('portfolio'), html = '';
   ['WordPress', 'Shopify', 'React'].forEach(function (plat) {
@@ -825,7 +826,7 @@ document.documentElement.classList.add('js');
       var shot = 'https://deersystems.net/img/proyectos/' + p[2] + '.webp';
       html += '<a class="card project" data-reveal style="--d:' + (i % 3) * 70 + 'ms" href="' + p[3] + '" target="_blank" rel="noopener">' +
         '<div class="project__thumb"><div class="project__fallback">' + p[2] + '</div>' +
-        '<img src="' + shot + '" alt="Captura de ' + p[1] + '" loading="lazy" data-live="' + live + '" onerror="if(this.dataset.live){this.src=this.dataset.live;this.dataset.live=\'\'}else{this.remove()}"></div>' +
+        (p[4] === 'sin-captura' ? '' : '<img src="' + shot + '" alt="Captura de ' + p[1] + '" loading="lazy" data-live="' + live + '" onerror="if(this.dataset.live){this.src=this.dataset.live;this.dataset.live=\'\'}else{this.remove()}">') + '</div>' +
         '<div class="project__info"><span class="project__plat project__plat--' + plat.toLowerCase() + '">' + plat + '</span>' +
         '<span class="project__name">' + p[1] + '</span><span class="project__url">' + p[2] + '</span></div></a>';
     });

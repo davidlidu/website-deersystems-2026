@@ -222,6 +222,28 @@ body.menu-open .drawer{transform:none;visibility:visible}
 .stats .caption{font-size:14px;line-height:22px}
 .chips{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 
+/* Trayectoria: vitrina de sitios con su captura (deersystems.net/img/proyectos) */
+.showcase{display:flex;flex-direction:column;gap:var(--space-4)}
+.showcase__label{display:flex;align-items:center;gap:12px;margin:0}
+.showcase__label::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--hairline-strong),transparent)}
+.showcase__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:var(--space-3);margin-top:var(--space-2)}
+.site{position:relative;display:flex;flex-direction:column;border-radius:var(--radius-md);background:var(--surface);border:1px solid var(--hairline);overflow:hidden;text-decoration:none;color:var(--body);transition:transform .35s var(--ease),box-shadow .35s var(--ease),border-color .35s var(--ease)}
+.site:hover,.site:focus-visible{transform:translateY(-5px);border-color:color-mix(in srgb,var(--cian) 65%,transparent);box-shadow:0 16px 36px -14px color-mix(in srgb,var(--cian) 55%,transparent)}
+.site__bar{display:flex;gap:4px;padding:6px 8px;background:color-mix(in srgb,var(--surface) 60%,#000)}
+.site__bar i{width:6px;height:6px;border-radius:50%;background:var(--hairline-strong)}
+.site__bar i:first-child{background:#ff6b6b}.site__bar i:nth-child(2){background:#ffb703}.site__bar i:nth-child(3){background:var(--verde)}
+.site__shot{position:relative;aspect-ratio:16/10;overflow:hidden;background:var(--grad)}
+.site__shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;transform:scale(1.03);transition:transform 1.8s var(--ease)}
+.site:hover .site__shot img{transform:scale(1.1)}
+.site__fallback{position:absolute;inset:0;display:grid;place-items:center;font:700 30px/1 var(--font-display);color:#051923;letter-spacing:-.02em}
+.site__shot::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%);transform:translateX(-120%)}
+.slide.in .site__shot::after{animation:sheen 1.3s var(--ease) calc(var(--i,0)*70ms + .35s) both}
+@keyframes sheen{to{transform:translateX(120%)}}
+.site__name{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;font:600 12px/16px var(--font-body);color:var(--primary-text)}
+.site__name span{color:var(--mute);transition:transform .3s var(--ease),color .3s var(--ease)}
+.site:hover .site__name span{transform:translate(2px,-2px);color:var(--cian)}
+.stats .figure{font-variant-numeric:tabular-nums}
+
 /* Medios de pago */
 .methods{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:var(--space-5);align-items:start}
 .methods-list{display:grid;gap:var(--space-4)}
@@ -292,6 +314,8 @@ body.menu-open .drawer{transform:none;visibility:visible}
   .drawer,.scrim{transition:none}
   .rv{transition:none;opacity:1;transform:none}
   #progress{transition:none}
+  .site,.site__shot img{transition:none}
+  .slide.in .site__shot::after{animation:none}
 }
 
 
@@ -393,6 +417,9 @@ tbody tr:hover td{background:rgba(255,255,255,.035)}
   .slide{width:1280px;height:720px;min-height:0;overflow:hidden;padding:36px 48px 18px;break-after:page;page-break-after:always}
   .slide:last-child{break-after:auto;page-break-after:auto}
   .rv{opacity:1!important;transform:none!important;transition:none!important}
+  .site__shot{aspect-ratio:16/8}
+  .site__shot::after{display:none}
+  .showcase__grid{grid-template-columns:repeat(5,minmax(0,1fr))}
   .inner{gap:var(--space-5);zoom:1}
   td{padding:7px 16px}
   .grad{padding:0 3px;margin:0 -3px;background-size:calc(100% - 2px) calc(100% - 2px);background-position:center;background-repeat:no-repeat}
@@ -977,10 +1004,6 @@ tbody tr:hover td{background:rgba(255,255,255,.035)}
           "label": "WordPress",
           "items": [
             [
-              "MercadoLibre Experience",
-              "https://mercadolibreexperience.com.co"
-            ],
-            [
               "Latam Motos",
               "https://latammotos.com"
             ],
@@ -1017,6 +1040,10 @@ tbody tr:hover td{background:rgba(255,255,255,.035)}
             [
               "Tom Lampert",
               "https://tomlampert.com"
+            ],
+            [
+              "PL Sportswear",
+              "https://plsportswear.com"
             ]
           ]
         },
@@ -1034,6 +1061,10 @@ tbody tr:hover td{background:rgba(255,255,255,.035)}
             [
               "Primo Team",
               "https://primoteam.com"
+            ],
+            [
+              "Plan Libre",
+              "https://www.planlibre.co"
             ]
           ]
         }
@@ -1224,12 +1255,25 @@ tbody tr:hover td{background:rgba(255,255,255,.035)}
       return head(s) + '<div class="grid grid--top" style="--cols:2">' + col(s.left) + col(s.right) + '</div>';
     },
     proof: function(s){
+      // Cifras que cuentan desde cero al llegar a la diapositiva (ver countUp), y cada sitio como una tarjeta con su
+      // captura guardada en deersystems.net; sin captura, sus iniciales sobre el degradado.
+      function fig(f){
+        var m = /^(\d+)(.*)$/.exec(String(f));
+        return m ? '<div class="figure grad" data-count="' + m[1] + '" data-suffix="' + esc(m[2]) + '">' + esc(f) + '</div>' : '<div class="figure grad">' + esc(f) + '</div>';
+      }
+      function host(u){ try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+      function initials(n){ return n.split(/\s+/).filter(Boolean).slice(0, 2).map(function(w){ return w.charAt(0); }).join('').toUpperCase(); }
       return head(s) +
-        '<div class="stats">' + s.stats.map(function(x){ return '<div class="rv"><div class="figure grad">' + esc(x.figure) + '</div><p class="caption">' + esc(x.label) + '</p></div>'; }).join('') + '</div>' +
-        '<div class="grid grid--top" style="--cols:' + s.groups.length + '">' + s.groups.map(function(g){
-          return '<article class="card rv"><p class="eyebrow">' + esc(g.label) + '</p><div class="chips">' + g.items.map(function(it){
-            return '<a class="ds-chip' + (g.variant === 'ai' ? ' ds-chip--ai' : '') + '" href="' + esc(safeHref(it[1])) + '" target="_blank" rel="noopener">' + esc(it[0]) + '</a>';
-          }).join('') + '</div></article>';
+        '<div class="stats">' + s.stats.map(function(x){ return '<div class="rv">' + fig(x.figure) + '<p class="caption">' + esc(x.label) + '</p></div>'; }).join('') + '</div>' +
+        '<div class="showcase">' + s.groups.map(function(g){
+          return '<section><p class="eyebrow showcase__label rv">' + esc(g.label) + '</p><div class="showcase__grid">' + g.items.map(function(it){
+            var h = host(it[1]);
+            return '<a class="site rv" href="' + esc(safeHref(it[1])) + '" target="_blank" rel="noopener" title="' + esc(it[0]) + ' · ' + esc(h) + '">' +
+              '<span class="site__bar" aria-hidden="true"><i></i><i></i><i></i></span>' +
+              '<span class="site__shot"><span class="site__fallback" aria-hidden="true">' + esc(initials(it[0])) + '</span>' +
+              (h ? '<img src="https://deersystems.net/img/proyectos/' + esc(h) + '.webp" alt="Captura de ' + esc(it[0]) + '" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
+              '</span><span class="site__name">' + esc(it[0]) + '<span aria-hidden="true">↗</span></span></a>';
+          }).join('') + '</div></section>';
         }).join('') + '</div>';
     },
     schedule: function(s){
@@ -1307,15 +1351,35 @@ tbody tr:hover td{background:rgba(255,255,255,.035)}
     document.getElementById('btnPrev').style.opacity = i === 0 ? .45 : 1;
     document.getElementById('btnNext').style.opacity = i === total - 1 ? .45 : 1;
   }
+  /* Cifras de la trayectoria: cuentan desde cero la primera vez que se ve la diapositiva. */
+  function countUp(sl){
+    var els = sl.querySelectorAll('[data-count]:not([data-done])');
+    if (!els.length) return;
+    var still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    Array.prototype.forEach.call(els, function (el) {
+      el.setAttribute('data-done', '');
+      var to = +el.getAttribute('data-count'), suf = el.getAttribute('data-suffix') || '';
+      if (still || !window.requestAnimationFrame) return;
+      var t0 = null, dur = 1400;
+      function step(t){
+        if (t0 === null) t0 = t;
+        var p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(to * e) + suf;
+        if (p < 1) requestAnimationFrame(step);
+      }
+      el.textContent = '0' + suf;
+      requestAnimationFrame(step);
+    });
+  }
   if ('IntersectionObserver' in window) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add('in'); setCur(slides.indexOf(e.target)); }
+        if (e.isIntersecting) { e.target.classList.add('in'); setCur(slides.indexOf(e.target)); countUp(e.target); }
       });
     }, { rootMargin: '-45% 0px -45% 0px', threshold: 0 });
     slides.forEach(function (s) { io.observe(s); });
     var io2 = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) e.target.classList.add('in'); });
+      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); countUp(e.target); } });
     }, { threshold: 0.12 });
     slides.forEach(function (s) { io2.observe(s); });
   } else { slides.forEach(function (s) { s.classList.add('in'); }); setCur(0); }

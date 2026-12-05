@@ -300,8 +300,8 @@ export function Sectors() {
 const FILTERS: Array<'Todos' | Platform> = ['Todos', 'WordPress', 'Shopify', 'React'];
 
 // Primero la captura guardada; si aún no existe, la de Microlink; si tampoco, el emoji.
-function ProjectShot({ url, domain, name, emoji }: { url: string; domain: string; name: string; emoji: string }) {
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
+function ProjectShot({ url, domain, name, emoji, capture }: { url: string; domain: string; name: string; emoji: string; capture?: false }) {
+  const [state, setState] = useState<'loading' | 'ok' | 'error'>(capture === false ? 'error' : 'loading');
   const [live, setLive] = useState(false);
   return (
     <div className={`project__shot project__shot--${state}`}>
@@ -362,7 +362,7 @@ export function Projects() {
                 <span />
                 <em className="mono">{p.domain}</em>
               </div>
-              <ProjectShot url={p.url} domain={p.domain} name={p.name} emoji={p.emoji} />
+              <ProjectShot url={p.url} domain={p.domain} name={p.name} emoji={p.emoji} capture={p.capture} />
               <div className="project__meta">
                 <div>
                   <h3 className="h4">{p.name}</h3>
