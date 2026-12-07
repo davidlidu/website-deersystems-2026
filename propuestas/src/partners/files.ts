@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, extname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
-import { DATA_DIR } from '../config.ts';
+import { DATA_DIR, PARTNERS_URL } from '../config.ts';
 import * as google from '../google.ts';
 import { HttpError, json, MIME, readBody, readJson as readJsonBody, sendFile } from '../http.ts';
 import { unpack } from '../storage.ts';
@@ -63,6 +63,8 @@ function attachmentView(raw: db.Attachment, v: Viewer) {
     linked: !!a.linked,
     /** Página HTML publicada por el servidor: se abre en el portal en vez de descargarse. */
     page: !!a.page_token,
+    /** La página se abre sin iniciar sesión (anexa a un correo, p. ej. el de cierre). */
+    publicPage: !!a.public_page,
   };
 }
 
@@ -85,6 +87,40 @@ export function startShareFixer(): void {
   };
   setTimeout(() => run().catch(() => {}), 20_000).unref();
   setInterval(() => run().catch(() => {}), 60 * 60_000).unref();
+}
+
+/** Archivos de la documentación del proyecto que se pueden anexar a un correo (los más nuevos primero). */
+export function projectAttachmentAnnexes(projectId: number) {
+  return (db.listAttachments(projectId, { internal: true }) as Att[])
+    .filter((a) => !a.task_id)
+    .sort((x, y) => y.created_at.localeCompare(x.created_at))
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      mime: a.mime,
+      size: a.size,
+      createdAt: a.created_at,
+      page: !!a.page_token,
+      shared: a.visibility === 'shared',
+      publicUrl: a.page_token && a.public_page ? PARTNERS_URL + pageUrl(a.page_token) : null,
+    }));
+}
+
+/**
+ * Anexa un archivo del proyecto a un correo: queda compartido con el cliente y con un enlace que se abre sin iniciar
+ * sesión. Una página HTML se vuelve pública (la protege su token); un archivo de Drive se comparte por enlace.
+ */
+export async function shareAttachmentAnnex(projectId: number, id: number): Promise<{ name: string; url: string } | null> {
+  const a = db.getAttachment(id) as Att | undefined;
+  if (!a || a.project_id !== projectId) return null;
+  if (a.visibility !== 'shared') db.updateAttachment(a.id, { visibility: 'shared' });
+  const name = a.name.replace(/\.(html?|pdf|zip)$/i, '');
+  if (a.page_token) {
+    db.setAttachmentPublic(a.id, true);
+    return { name, url: PARTNERS_URL + pageUrl(a.page_token) };
+  }
+  if (!a.link_shared) await syncSharing(a, true);
+  return { name, url: a.drive_url ?? google.fileUrl(a.drive_file_id) };
 }
 
 /** Carpeta del proyecto: DeerSystems Partners / Cliente / Proyecto. Se crea la primera vez. */
@@ -433,7 +469,8 @@ export async function handlePage(req: IncomingMessage, res: ServerResponse, url:
   let rel = segments.slice(1).join('/');
   if (rel === '' || rel.endsWith('/')) rel += 'index.html';
   const isIndex = rel === 'index.html';
-  if (isIndex) {
+  // Las páginas públicas (anexas a un correo) se abren sin iniciar sesión.
+  if (isIndex && !a.public_page) {
     const v = viewer(req);
     if (!v) {
       res.writeHead(302, { Location: `/login?next=${encodeURIComponent(url.pathname)}` });

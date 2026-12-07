@@ -7,6 +7,7 @@ import type { Viewer } from './auth.ts';
 import { actor, EMAIL_RE, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 import { projectAnnexes, shareAnnexes } from './clientDocs.ts';
+import { projectAttachmentAnnexes, shareAttachmentAnnex } from './files.ts';
 import { createFormLink, formLinkState, type Field, type FormDef } from './forms.ts';
 import { notify } from './notify.ts';
 
@@ -258,7 +259,11 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
         ),
         core: core(p.name).filter((f) => f.type !== 'seccion').map((f) => f.label),
         ...defaults(p),
-        annexes: projectAnnexes(p.id),
+        // Lo de la Documentación del proyecto (att-) y lo de la documentación del cliente para este proyecto (doc-).
+        annexes: [
+          ...projectAttachmentAnnexes(p.id).map((a) => ({ ...a, key: `att-${a.id}`, where: 'Documentación del proyecto' })),
+          ...projectAnnexes(p.id).map((d) => ({ ...d, key: `doc-${d.id}`, page: /html/i.test(d.mime), where: 'Documentación del cliente' })),
+        ],
       });
       return true;
     }
@@ -279,8 +284,14 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
       if (bad) throw new HttpError(400, `Revisa el correo: ${bad}`);
       if (to.length + cc.length > 20) throw new HttpError(400, 'Máximo 20 destinatarios.');
       // Informes adicionales: quedan visibles para el cliente y con enlace público (se abren sin iniciar sesión).
-      const annexIds = (Array.isArray(body.annexIds) ? body.annexIds : []).map(Number).filter((n: number) => n > 0);
-      const annexes = shareAnnexes(p.id, annexIds);
+      const keys = (Array.isArray(body.annexes) ? body.annexes : []).map(String);
+      const idsOf = (prefix: string) => keys.filter((k) => k.startsWith(prefix)).map((k) => Number(k.slice(prefix.length))).filter((n) => n > 0);
+      const annexes: { name: string; url: string }[] = [];
+      for (const aid of idsOf('att-')) {
+        const x = await shareAttachmentAnnex(p.id, aid);
+        if (x) annexes.push(x);
+      }
+      annexes.push(...shareAnnexes(p.id, idsOf('doc-')));
       const def = surveyFor(p, modalities);
       const link = createFormLink(def, p.client_id, p.id, to);
       const subject = str(body.subject, 200) || `Cierre del proyecto ${p.name} · DeerSystems`;

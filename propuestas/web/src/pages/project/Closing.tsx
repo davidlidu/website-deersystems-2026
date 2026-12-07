@@ -35,9 +35,12 @@ interface ClosingData {
 
 /** Documento del proyecto que puede ir anexo al cierre (con enlace público, sin iniciar sesión). */
 interface Annex {
+  /** «att-N» (Documentación del proyecto) o «doc-N» (documentos del cliente). */
+  key: string;
   id: number;
+  where: string;
+  page?: boolean;
   name: string;
-  category: string;
   mime: string;
   size: number;
   createdAt: string;
@@ -96,7 +99,6 @@ export function ProjectClosing({ projectId, clientId, percent, onChanged }: { pr
       </button>
       {open && (
         <ClosingDialog
-          clientId={clientId}
           projectId={projectId}
           data={data}
           onClose={() => setOpen(false)}
@@ -111,7 +113,7 @@ export function ProjectClosing({ projectId, clientId, percent, onChanged }: { pr
   );
 }
 
-function ClosingDialog({ projectId, clientId, data, onClose, onSent }: { projectId: number; clientId: number; data: ClosingData; onClose: () => void; onSent: () => void }) {
+function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number; data: ClosingData; onClose: () => void; onSent: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [mods, setMods] = useState<Modality[]>(data.sent?.modalities ?? data.detected);
   // Para: los de la lista que marques y, aparte, los que escribas a mano.
@@ -122,7 +124,7 @@ function ClosingDialog({ projectId, clientId, data, onClose, onSent }: { project
   const to = [...new Set([...picked, ...extras])];
   // Informes adicionales: documentos del proyecto (o subidos aquí) que van como enlace público en el correo.
   const [annexes, setAnnexes] = useState<Annex[]>(data.annexes);
-  const [annexIds, setAnnexIds] = useState<number[]>([]);
+  const [annexKeys, setAnnexKeys] = useState<string[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [cc, setCc] = useState('');
@@ -134,7 +136,7 @@ function ClosingDialog({ projectId, clientId, data, onClose, onSent }: { project
   useEffect(() => ref.current?.showModal(), []);
   const toggle = (m: Modality) => setMods(mods.includes(m) ? mods.filter((x) => x !== m) : [...mods, m]);
   const pick = (e: string) => setPicked(picked.includes(e) ? picked.filter((x) => x !== e) : [...picked, e]);
-  const pickAnnex = (id: number) => setAnnexIds(annexIds.includes(id) ? annexIds.filter((x) => x !== id) : [...annexIds, id]);
+  const pickAnnex = (k: string) => setAnnexKeys(annexKeys.includes(k) ? annexKeys.filter((x) => x !== k) : [...annexKeys, k]);
   const uploadAnnexes = (files: FileList | null) => {
     if (!files?.length) return;
     void run(async () => {
@@ -142,14 +144,17 @@ function ClosingDialog({ projectId, clientId, data, onClose, onSent }: { project
       try {
         for (const f of Array.from(files)) {
           setUploading(`Subiendo ${f.name}…`);
-          const d = await upload<Annex & { visibility: string }>(`clients/${clientId}/documents`, f, { projectId: String(projectId), category: 'informe', visibility: 'shared' });
-          added.push({ id: d.id, name: d.name, category: 'informe', mime: d.mime, size: d.size, createdAt: d.createdAt, shared: true, publicUrl: null });
+          // Queda en la Documentación del proyecto; un .html se publica como página del portal.
+          const d = await upload<{ id: number; name: string; mime: string; size: number; createdAt: string; page: boolean }>(`projects/${projectId}/attachments`, f, {
+            visibility: 'shared',
+          });
+          added.push({ key: `att-${d.id}`, id: d.id, where: 'Documentación del proyecto', page: d.page, name: d.name, mime: d.mime, size: d.size, createdAt: d.createdAt, shared: true, publicUrl: null });
         }
       } finally {
         setUploading(null);
       }
       setAnnexes([...added, ...annexes]);
-      setAnnexIds([...annexIds, ...added.map((a) => a.id)]);
+      setAnnexKeys([...annexKeys, ...added.map((a) => a.key)]);
       toast(added.length === 1 ? 'Informe subido y anexado.' : `${added.length} informes subidos y anexados.`);
     });
   };
@@ -242,18 +247,19 @@ function ClosingDialog({ projectId, clientId, data, onClose, onSent }: { project
 
         <h3 className="subhead">3. Informes adicionales (opcional)</h3>
         <p className="hint">
-          Sube un informe (por ejemplo un .html animado, un PDF o una presentación) o elige uno que ya esté en la documentación del proyecto. Queda anexo al
-          proyecto, visible para el cliente en su espacio, y en el correo va su enlace público: lo abre sin iniciar sesión.
+          Elige archivos de la pestaña Documentación del proyecto o sube uno nuevo (por ejemplo un .html animado, un PDF o una presentación). Quedan
+          compartidos con el cliente y en el correo va su enlace público: las páginas .html se abren sin iniciar sesión.
         </p>
         {annexes.length > 0 && (
           <div className="closing-annexes">
             {annexes.map((d) => (
-              <label key={d.id} className={`closing-to__item${annexIds.includes(d.id) ? ' is-on' : ''}`}>
-                <input type="checkbox" checked={annexIds.includes(d.id)} onChange={() => pickAnnex(d.id)} />
+              <label key={d.key} className={`closing-to__item${annexKeys.includes(d.key) ? ' is-on' : ''}`}>
+                <input type="checkbox" checked={annexKeys.includes(d.key)} onChange={() => pickAnnex(d.key)} />
                 <span>
                   <strong>{d.name}</strong>
                   <small>
-                    {formatSize(d.size)} · {formatDateTime(d.createdAt)}
+                    {d.where}
+                    {d.page ? ' · Página HTML' : ''} · {formatSize(d.size)} · {formatDateTime(d.createdAt)}
                     {d.publicUrl ? ' · ya tiene enlace público' : ''}
                   </small>
                 </span>
@@ -283,7 +289,7 @@ function ClosingDialog({ projectId, clientId, data, onClose, onSent }: { project
             disabled={busy || !mods.length || !to.length || !!badExtra}
             onClick={() =>
               run(async () => {
-                await api('POST', `projects/${projectId}/closing`, { modalities: mods, to, cc, subject, message, finalize, annexIds });
+                await api('POST', `projects/${projectId}/closing`, { modalities: mods, to, cc, subject, message, finalize, annexes: annexKeys });
                 toast('Correo de cierre y encuesta enviados.');
                 onSent();
               })

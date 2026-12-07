@@ -10538,3 +10538,12 @@ ul.scope-history__reason {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Anexos: tarjetas más anchas y el detalle (origen, tipo, tamaño, fecha) en varias líneas. */
+.closing-annexes {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+
+.closing-annexes .closing-to__item small {
+  white-space: normal;
+}
