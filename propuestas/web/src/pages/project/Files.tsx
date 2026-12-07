@@ -92,7 +92,7 @@ function FileRow({ a, onChange, onRemove }: { a: Attachment; onChange: (a: Attac
           </a>
         )}
         <span className="file__meta">
-          {a.page && <span className="file__page-tag">Página para ver en el portal · </span>}
+          {a.page && <span className="file__page-tag">{a.publicPage ? 'Página pública (sin iniciar sesión)' : 'Página para ver en el portal'} · </span>}
           {a.size ? `${formatSize(a.size)} · ` : ''}
           {a.authorName} · <time title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</time>
           {a.linked && <span title="Enlazado desde tu Drive: quitarlo de aquí no lo borra de Drive"> · desde Drive</span>}

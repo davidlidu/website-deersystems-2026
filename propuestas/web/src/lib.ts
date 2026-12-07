@@ -267,6 +267,8 @@ export interface Attachment {
   linked: boolean;
   /** Página HTML publicada por el servidor: viewUrl la abre en el portal (con sus animaciones). */
   page: boolean;
+  /** La página se abre sin iniciar sesión (anexa al correo de cierre). */
+  publicPage?: boolean;
 }
 
 export interface AppNotification {
