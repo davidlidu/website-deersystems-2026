@@ -4,7 +4,7 @@ import { MoneyInput, useAction, useToast } from '../../ui';
 import { Choice } from './Choice';
 import { useCatchUp } from './CatchUp';
 
-const METHODS = ['Transferencia', 'QR', 'Nequi', 'Daviplata', 'PSE', 'Efectivo', 'Consignación'];
+const METHODS = ['Transferencia', 'ARQ', 'QR', 'Nequi', 'Daviplata', 'PSE', 'Efectivo', 'Consignación'];
 
 interface ClientOption {
   id: number;
