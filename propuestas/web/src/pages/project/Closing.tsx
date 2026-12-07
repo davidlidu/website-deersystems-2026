@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, formatDateTime, useApi } from '../../lib';
+import { api, formatDateTime, formatSize, upload, useApi } from '../../lib';
 import { Link, useAction, useToast } from '../../ui';
 
 /**
@@ -14,15 +14,39 @@ interface ClosingData {
   eligible: boolean;
   progress: { total: number; done: number; percent: number };
   status: string;
-  sent: { at: string; to: string[]; modalities: Modality[]; survey: { status: string; submittedAt: string | null; url: string } } | null;
+  sent: {
+    at: string;
+    to: string[];
+    modalities: Modality[];
+    survey: { status: string; submittedAt: string | null; url: string };
+    annexes: { name: string; url: string }[];
+  } | null;
   modalities: { key: Modality; label: string; hint: string }[];
   detected: Modality[];
   questions: Record<Modality, string[]>;
   core: string[];
   to: string[];
+  /** Las cuentas con acceso al proyecto y el correo del cliente, para elegir a quién va. */
+  recipients: { email: string; name: string; hint: string }[];
   subject: string;
   message: string;
+  annexes: Annex[];
 }
+
+/** Documento del proyecto que puede ir anexo al cierre (con enlace público, sin iniciar sesión). */
+interface Annex {
+  id: number;
+  name: string;
+  category: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+  shared: boolean;
+  publicUrl: string | null;
+}
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const splitEmails = (s: string) => s.split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
 
 const SURVEY: Record<string, string> = { pendiente: 'sin responder', en_progreso: 'la está respondiendo', enviado: 'respondida' };
 
@@ -45,6 +69,21 @@ export function ProjectClosing({ projectId, clientId, percent, onChanged }: { pr
               </>
             )}
             .
+            {s.annexes.length > 0 && (
+              <>
+                {' '}
+                Anexos:{' '}
+                {s.annexes.map((x, i) => (
+                  <span key={x.url}>
+                    {i > 0 && ', '}
+                    <a href={x.url} target="_blank" rel="noopener noreferrer">
+                      {x.name}
+                    </a>
+                  </span>
+                ))}
+                .
+              </>
+            )}
           </>
         ) : (
           <>
@@ -57,6 +96,7 @@ export function ProjectClosing({ projectId, clientId, percent, onChanged }: { pr
       </button>
       {open && (
         <ClosingDialog
+          clientId={clientId}
           projectId={projectId}
           data={data}
           onClose={() => setOpen(false)}
@@ -71,10 +111,20 @@ export function ProjectClosing({ projectId, clientId, percent, onChanged }: { pr
   );
 }
 
-function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number; data: ClosingData; onClose: () => void; onSent: () => void }) {
+function ClosingDialog({ projectId, clientId, data, onClose, onSent }: { projectId: number; clientId: number; data: ClosingData; onClose: () => void; onSent: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [mods, setMods] = useState<Modality[]>(data.sent?.modalities ?? data.detected);
-  const [to, setTo] = useState(data.to.join(', '));
+  // Para: los de la lista que marques y, aparte, los que escribas a mano.
+  const [picked, setPicked] = useState<string[]>(data.to.filter((e) => data.recipients.some((r) => r.email === e)));
+  const [extra, setExtra] = useState(data.to.filter((e) => !data.recipients.some((r) => r.email === e)).join(', '));
+  const extras = splitEmails(extra);
+  const badExtra = extras.find((e) => !EMAIL.test(e));
+  const to = [...new Set([...picked, ...extras])];
+  // Informes adicionales: documentos del proyecto (o subidos aquí) que van como enlace público en el correo.
+  const [annexes, setAnnexes] = useState<Annex[]>(data.annexes);
+  const [annexIds, setAnnexIds] = useState<number[]>([]);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [cc, setCc] = useState('');
   const [subject, setSubject] = useState(data.subject);
   const [message, setMessage] = useState(data.message);
@@ -83,6 +133,26 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
   const toast = useToast();
   useEffect(() => ref.current?.showModal(), []);
   const toggle = (m: Modality) => setMods(mods.includes(m) ? mods.filter((x) => x !== m) : [...mods, m]);
+  const pick = (e: string) => setPicked(picked.includes(e) ? picked.filter((x) => x !== e) : [...picked, e]);
+  const pickAnnex = (id: number) => setAnnexIds(annexIds.includes(id) ? annexIds.filter((x) => x !== id) : [...annexIds, id]);
+  const uploadAnnexes = (files: FileList | null) => {
+    if (!files?.length) return;
+    void run(async () => {
+      const added: Annex[] = [];
+      try {
+        for (const f of Array.from(files)) {
+          setUploading(`Subiendo ${f.name}…`);
+          const d = await upload<Annex & { visibility: string }>(`clients/${clientId}/documents`, f, { projectId: String(projectId), category: 'informe', visibility: 'shared' });
+          added.push({ id: d.id, name: d.name, category: 'informe', mime: d.mime, size: d.size, createdAt: d.createdAt, shared: true, publicUrl: null });
+        }
+      } finally {
+        setUploading(null);
+      }
+      setAnnexes([...added, ...annexes]);
+      setAnnexIds([...annexIds, ...added.map((a) => a.id)]);
+      toast(added.length === 1 ? 'Informe subido y anexado.' : `${added.length} informes subidos y anexados.`);
+    });
+  };
   const count = data.core.length + mods.reduce((n, m) => n + (data.questions[m]?.length ?? 0), 0) + 5;
 
   return (
@@ -126,12 +196,29 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
 
         <h3 className="subhead">2. El correo de cierre</h3>
         <div className="form-grid">
-          <label className="field field--wide">
+          <div className="field field--wide">
             <span className="field__label">Para</span>
+            {data.recipients.length > 0 && (
+              <div className="closing-to">
+                {data.recipients.map((r) => (
+                  <label key={r.email} className={`closing-to__item${picked.includes(r.email) ? ' is-on' : ''}`}>
+                    <input type="checkbox" checked={picked.includes(r.email)} onChange={() => pick(r.email)} />
+                    <span>
+                      <strong>{r.name || r.email}</strong>
+                      <small>
+                        {r.name ? `${r.email} · ` : ''}
+                        {r.hint}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
             <span className="input">
-              <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="cliente@empresa.com, otro@empresa.com" />
+              <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Otros correos, separados por coma" />
             </span>
-          </label>
+            {badExtra && <small className="hint hint--error">Revisa el correo: {badExtra}</small>}
+          </div>
           <label className="field field--wide">
             <span className="field__label">Con copia (opcional)</span>
             <span className="input">
@@ -152,16 +239,51 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
           </label>
         </div>
         <p className="hint">Al final del correo va el botón «Responder la encuesta (3 minutos)». Al cliente también le llega el aviso en su espacio.</p>
+
+        <h3 className="subhead">3. Informes adicionales (opcional)</h3>
+        <p className="hint">
+          Sube un informe (por ejemplo un .html animado, un PDF o una presentación) o elige uno que ya esté en la documentación del proyecto. Queda anexo al
+          proyecto, visible para el cliente en su espacio, y en el correo va su enlace público: lo abre sin iniciar sesión.
+        </p>
+        {annexes.length > 0 && (
+          <div className="closing-annexes">
+            {annexes.map((d) => (
+              <label key={d.id} className={`closing-to__item${annexIds.includes(d.id) ? ' is-on' : ''}`}>
+                <input type="checkbox" checked={annexIds.includes(d.id)} onChange={() => pickAnnex(d.id)} />
+                <span>
+                  <strong>{d.name}</strong>
+                  <small>
+                    {formatSize(d.size)} · {formatDateTime(d.createdAt)}
+                    {d.publicUrl ? ' · ya tiene enlace público' : ''}
+                  </small>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="actions actions--tight">
+          <button className="btn btn--outline btn--sm" disabled={busy} onClick={() => fileInput.current?.click()}>
+            {uploading ?? '⬆ Subir informe'}
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            accept=".html,.htm,.pdf,.png,.jpg,.jpeg,.webp,.pptx,.docx,.xlsx"
+            onChange={(e) => (uploadAnnexes(e.target.files), (e.target.value = ''))}
+          />
+        </div>
         <label className="check">
           <input type="checkbox" checked={finalize} onChange={(e) => setFinalize(e.target.checked)} /> Marcar el proyecto como finalizado
         </label>
         <div className="actions actions--tight">
           <button
             className="btn btn--primary btn--sm"
-            disabled={busy || !mods.length || !to.trim()}
+            disabled={busy || !mods.length || !to.length || !!badExtra}
             onClick={() =>
               run(async () => {
-                await api('POST', `projects/${projectId}/closing`, { modalities: mods, to, cc, subject, message, finalize });
+                await api('POST', `projects/${projectId}/closing`, { modalities: mods, to, cc, subject, message, finalize, annexIds });
                 toast('Correo de cierre y encuesta enviados.');
                 onSent();
               })
