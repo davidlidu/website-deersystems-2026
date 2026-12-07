@@ -6,9 +6,11 @@ import { Link } from '../../ui';
  * Detalle de un abono (al abrirlo en una lista): notas del pago arriba, los datos en columnas y, abajo,
  * cómo quedó en el Gestor financiero, con el botón para editarlo (lo que se cambie se actualiza allá).
  */
-export function ReceiptDetail({ r, onEdit, onUngroup, onDelete }: { r: Receipt; onEdit?: () => void; onUngroup?: (ref: string) => void; onDelete?: () => void }) {
+export function ReceiptDetail({ r, onEdit, onUngroup, onDelete, onArqUndo }: { r: Receipt; onEdit?: () => void; onUngroup?: (ref: string) => void; onDelete?: () => void; onArqUndo?: () => void }) {
   const off = r.sendToFinance === false && r.sync !== 'error';
-  const status = off ? (
+  const status = r.arq?.pending ? (
+    <span className="sync sync--off">En tu saldo de ARQ · entra al Gestor cuando lo pases a pesos</span>
+  ) : off ? (
     <span className="sync sync--off">No se envía al Gestor</span>
   ) : r.sync === 'ok' ? (
     <span className="sync sync--ok">✓ Registrado{r.syncedAt ? ` · ${formatDateTime(r.syncedAt)}` : ''}</span>
@@ -21,6 +23,27 @@ export function ReceiptDetail({ r, onEdit, onUngroup, onDelete }: { r: Receipt; 
   const facts: [string, ReactNode][] = [
     ['Fecha', docDate(r.date)],
     ['Medio', r.method || '—'],
+    ...(r.arq
+      ? ([
+          [
+            'ARQ',
+            <>
+              {formatMoney(r.arq.usd, 'USD')} recibidos
+              <small>
+                {r.arq.convertedAt ? `Pasado a pesos el ${docDate(r.arq.convertedAt)}` : 'Sigue en ARQ: los pesos son un estimado'}
+                {r.arq.convertedAt && onArqUndo && (
+                  <>
+                    {' · '}
+                    <button className="linklike" onClick={onArqUndo}>
+                      Deshacer
+                    </button>
+                  </>
+                )}
+              </small>
+            </>,
+          ],
+        ] as [string, ReactNode][])
+      : []),
     [
       'Monto',
       r.currency === 'USD' ? (

@@ -8,7 +8,7 @@ import type { Viewer } from './auth.ts';
 import { clientSees, EMAIL_RE, optDate, requireOwner, seesMoney, str } from './common.ts';
 import * as db from './db.ts';
 import { onScheduled, readSendAt, scheduleMail } from './scheduled.ts';
-import { deleteIncome, FinanceError, paymentMethodFor, projectTrm, todayBogota, trmForProject, upsertIncome } from './finance.ts';
+import { deleteIncome, FinanceError, paymentMethodFor, projectTrm, todayBogota, trmFor, trmForProject, upsertIncome } from './finance.ts';
 
 /**
  * Facturación (lo que antes vivía en SmartBilling):
@@ -79,6 +79,10 @@ export interface ReceiptRow {
   catch_up: number;
   /** Referencia de la entrada unida del Gestor (varios abonos = un solo ingreso). */
   finance_group: string | null;
+  /** Pagos vía ARQ: los dólares que entraron a la cuenta de ARQ (null: no es de ARQ). */
+  arq_usd: number | null;
+  /** Fecha en que pasaste ese dinero a pesos (null: sigue en ARQ y su ingreso aún no va al Gestor). */
+  converted_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -146,6 +150,17 @@ if (!(sqlite.prepare('PRAGMA table_info(receipts)').all() as { name: string }[])
 if (!(sqlite.prepare('PRAGMA table_info(receipts)').all() as { name: string }[]).some((c) => c.name === 'catch_up')) {
   sqlite.exec('ALTER TABLE receipts ADD COLUMN catch_up INTEGER NOT NULL DEFAULT 0');
 }
+if (!(sqlite.prepare('PRAGMA table_info(receipts)').all() as { name: string }[]).some((c) => c.name === 'arq_usd')) {
+  sqlite.exec('ALTER TABLE receipts ADD COLUMN arq_usd REAL');
+  sqlite.exec('ALTER TABLE receipts ADD COLUMN converted_at TEXT');
+}
+
+/**
+ * Pagos vía ARQ: el cliente paga en USD, ARQ descuenta su comisión y el neto queda en dólares en tu cuenta de ARQ.
+ * Mientras no lo pases a pesos, el abono no va al Gestor (sus pesos son un estimado con la TRM del día del pago). Al
+ * pasarlo, registras los pesos que de verdad llegaron y ahí entra el ingreso, con la fecha del paso a pesos.
+ */
+export const inArq = (r: Pick<ReceiptRow, 'arq_usd' | 'converted_at'>) => r.arq_usd !== null && !r.converted_at;
 
 /**
  * Modo «Poner al día»: mientras está encendido, los abonos que registras (y las cuotas que marcas pagadas) solo
@@ -575,6 +590,7 @@ function receiptView(r: ReceiptRow) {
     syncedAt: r.synced_at,
     sendToFinance: !r.skip_finance,
     catchUp: !!r.catch_up,
+    arq: r.arq_usd !== null ? { usd: r.arq_usd, convertedAt: r.converted_at, pending: inArq(r) } : null,
     financeDescription: r.finance_group ? (getGroup(r.finance_group)?.description ?? incomeDescription(r)) : incomeDescription(r),
     group: r.finance_group ? groupInfo(r.finance_group, r.id) : null,
     customDescription: !!r.finance_description,
@@ -612,7 +628,7 @@ function incomeDescription(r: ReceiptRow): string {
   else if (applied.length > 1) parts.push(`cuentas de cobro ${applied.map((a) => a.number).join(', ')}`);
   if (r.currency === 'USD') parts.push(`${money(r.amount, 'USD')}${r.trm ? ` a TRM ${r.trm.toLocaleString('es-CO')}` : ''}`);
   // Pagos vía ARQ: lo recibido y la comisión quedan en la descripción del ingreso.
-  if (r.method === 'ARQ') parts.push(r.notes ? r.notes.slice(0, 120) : 'vía ARQ');
+  if (r.method === 'ARQ') parts.push(r.notes ? r.notes.slice(0, 120) : 'vía ARQ', ...(r.converted_at ? [`pasado a pesos el ${r.converted_at}`] : []));
   else if (!payment && r.notes) parts.push(r.notes.slice(0, 120));
   return parts.join(' · ');
 }
@@ -683,6 +699,7 @@ export async function groupReceipts(ids: number[], opts: { date?: string | null;
   if (rows.length < 2) throw new HttpError(400, 'Elige al menos dos abonos.');
   if (new Set(rows.map((r) => r.client_id)).size > 1) throw new HttpError(400, 'Solo se unen abonos del mismo cliente.');
   if (rows.some((r) => r.skip_finance)) throw new HttpError(400, 'Hay abonos que no se envían al Gestor: quítalos de la selección.');
+  if (rows.some(inArq)) throw new HttpError(400, 'Hay pagos que siguen en ARQ: primero pásalos a pesos.');
   // Si alguno ya estaba en otra entrada unida, esa se suma a la nueva.
   const oldGroups = [...new Set(rows.map((r) => r.finance_group).filter((g): g is string => !!g))];
   for (const g of oldGroups) for (const m of groupMembers(g)) if (!rows.some((r) => r.id === m.id)) rows.push(m);
@@ -727,8 +744,8 @@ export async function syncReceipt(r: ReceiptRow): Promise<ReceiptRow> {
     await syncGroup(ref).catch(() => {});
     return getReceipt(r.id)!;
   }
-  if (r.skip_finance) {
-    // No va al Gestor: si ya estaba allá, se quita el ingreso.
+  if (r.skip_finance || inArq(r)) {
+    // No va al Gestor (o sigue en ARQ, sin pasar a pesos): si ya estaba allá, se quita el ingreso.
     try {
       if (r.sync_status) await deleteIncome(r.finance_ref);
       sqlite.prepare('UPDATE receipts SET sync_status = NULL, sync_error = NULL, synced_at = NULL WHERE id = ?').run(r.id);
@@ -741,7 +758,8 @@ export async function syncReceipt(r: ReceiptRow): Promise<ReceiptRow> {
   try {
     await upsertIncome(r.finance_ref, {
       amount: r.amount_cop,
-      date: r.date,
+      // De ARQ: el ingreso es del día en que llegaron los pesos.
+      date: r.converted_at ?? r.date,
       clientName: r.finance_category || db.getClient(r.client_id)?.name || 'Cliente',
       description: incomeDescription(r),
       paymentMethod: paymentMethodFor(r.method),
@@ -933,6 +951,107 @@ async function settleInvoice(inv: InvoiceRow, body: Record<string, unknown>): Pr
   });
   if (!applyCatchUp(r.id)) await syncReceipt(getReceipt(r.id)!);
   return getReceipt(r.id)!;
+}
+
+// ───────── ARQ: saldo en dólares y paso a pesos ─────────
+
+const arqPending = () => (sqlite.prepare('SELECT * FROM receipts WHERE arq_usd IS NOT NULL AND converted_at IS NULL ORDER BY date, id').all() as unknown as ReceiptRow[]);
+
+function arqItem(r: ReceiptRow) {
+  const payment = r.payment_id ? (sqlite.prepare('SELECT label FROM payments WHERE id = ?').get(r.payment_id) as { label: string } | undefined) : undefined;
+  return {
+    id: r.id,
+    date: r.date,
+    usd: r.arq_usd!,
+    amount: r.amount,
+    /** Estimado con la TRM del día del pago (lo real se sabe al pasarlo a pesos). */
+    estimatedCop: r.amount_cop,
+    clientId: r.client_id,
+    clientName: db.getClient(r.client_id)?.name ?? '',
+    projectId: r.project_id,
+    projectName: r.project_id ? (db.getProject(r.project_id)?.name ?? '') : '',
+    label: payment?.label ?? 'Abono',
+  };
+}
+
+/** Lo que pesa cada abono en pesos, con la TRM efectiva del retiro: el estimado de un abono en ARQ y sus cuotas. */
+function setArqPesos(r: ReceiptRow, cop: number, trm: number | null, convertedAt: string | null) {
+  sqlite.prepare('UPDATE receipts SET amount_cop = ?, trm = ?, converted_at = ?, updated_at = ? WHERE id = ?').run(cop, trm, convertedAt, now(), r.id);
+  if (r.payment_id) sqlite.prepare('UPDATE payments SET amount_cop = ?, trm = ?, updated_at = ? WHERE id = ?').run(cop, trm, now(), r.payment_id);
+}
+
+/** Estimado en pesos de un pago que sigue en ARQ: neto × TRM oficial del día del pago (o la fija del proyecto, si no hay). */
+export async function arqEstimate(usd: number, date: string, projectId: number | null): Promise<{ cop: number; trm: number | null }> {
+  const trm = (await trmFor(date)) ?? projectTrm(projectId)?.trm ?? null;
+  return { cop: trm ? Math.round(usd * trm) : 0, trm };
+}
+
+/**
+ * Pasaste a pesos parte de tu saldo de ARQ: los pesos que llegaron se reparten entre los pagos (según sus dólares) y
+ * entran al Gestor con esa fecha. Varios pagos del mismo cliente quedan como un solo ingreso (entrada unida).
+ */
+async function convertArq(ids: number[], date: string, totalCop: number, description: string) {
+  const rows = [...new Set(ids)].map((id) => getReceipt(id)).filter((r): r is ReceiptRow => !!r && inArq(r));
+  if (!rows.length) throw new HttpError(400, 'Elige los pagos de ARQ que pasaste a pesos.');
+  if (!(totalCop > 0)) throw new HttpError(400, 'Escribe cuántos pesos te llegaron.');
+  const usd = round2(rows.reduce((n, r) => n + r.arq_usd!, 0));
+  const trm = round2(totalCop / usd);
+  let left = round2(totalCop);
+  rows.forEach((r, i) => {
+    const cop = i === rows.length - 1 ? round2(left) : Math.round((totalCop * r.arq_usd!) / usd);
+    left -= cop;
+    setArqPesos(r, cop, trm, date);
+  });
+  // Los pesos ya quedaron registrados; si el Gestor falla al unir, cada pago va como su propio ingreso y se avisa.
+  let warning: string | null = null;
+  for (const clientId of new Set(rows.map((r) => r.client_id))) {
+    const mine = rows.filter((r) => r.client_id === clientId).map((r) => getReceipt(r.id)!);
+    reconcileInvoicePayments({ clientId });
+    if (mine.length > 1 && mine.every((r) => !r.skip_finance)) {
+      try {
+        await groupReceipts(mine.map((r) => r.id), { date, description });
+        continue;
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+        warning = err.message;
+      }
+    }
+    for (const r of mine) await syncReceipt(getReceipt(r.id)!);
+  }
+  const receipts = rows.map((r) => receiptView(getReceipt(r.id)!));
+  warning ??= receipts.find((r) => r.sync === 'error')?.syncError ?? null;
+  return { usd, trm, receipts, warning };
+}
+
+/** Deshace el paso a pesos: el pago vuelve al saldo de ARQ y su ingreso sale del Gestor. */
+async function undoArq(r: ReceiptRow) {
+  if (r.arq_usd === null || !r.converted_at) throw new HttpError(400, 'Ese abono no está pasado a pesos.');
+  if (r.finance_group) await dissolveGroup(r.finance_group);
+  const fresh = getReceipt(r.id)!;
+  const est = await arqEstimate(fresh.arq_usd!, fresh.date, fresh.project_id);
+  setArqPesos(fresh, est.cop || fresh.amount_cop, est.trm, null);
+  return syncReceipt(getReceipt(r.id)!);
+}
+
+// Pagos vía ARQ registrados antes de este cambio (llevaban al Gestor un estimado con la TRM fija): pasan a estar en
+// ARQ, sin pasar a pesos, y su ingreso sale del Gestor. Se leen los dólares de la nota «Recibido en ARQ: US$ 447».
+{
+  const old = sqlite.prepare("SELECT * FROM receipts WHERE method = 'ARQ' AND arq_usd IS NULL").all() as unknown as ReceiptRow[];
+  for (const r of old) {
+    const m = r.notes.match(/US\$\s*([\d.,]+)/);
+    const usd = m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : r.currency === 'USD' ? r.amount : NaN;
+    if (Number.isFinite(usd) && usd > 0) sqlite.prepare('UPDATE receipts SET arq_usd = ? WHERE id = ?').run(usd, r.id);
+  }
+  if (old.length)
+    setTimeout(async () => {
+      for (const { id } of old) {
+        const r = getReceipt(id);
+        if (!r || !inArq(r)) continue;
+        const est = await arqEstimate(r.arq_usd!, r.date, r.project_id);
+        if (est.cop) setArqPesos(r, est.cop, est.trm, null);
+        await syncReceipt(getReceipt(id)!).catch((err) => console.warn('ARQ:', (err as Error).message));
+      }
+    }, 2000);
 }
 
 export function statement(clientId: number) {
@@ -1459,6 +1578,30 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
         sqlite.prepare('UPDATE receipts SET finance_description = ? WHERE id = ?').run(body.financeDescription.trim().slice(0, 300) || null, current.id);
       }
       json(res, 200, receiptView(await syncReceipt(getReceipt(current.id)!)));
+      return true;
+    }
+
+    case 'GET billing/arq': {
+      requireOwner(v);
+      const items = arqPending().map(arqItem);
+      json(res, 200, { items, usd: round2(items.reduce((n, i) => n + i.usd, 0)) });
+      return true;
+    }
+
+    case 'POST billing/arq/convert': {
+      requireOwner(v);
+      const body = await readJson(req);
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => n > 0);
+      const date = optDate(body.date) ?? todayBogota();
+      json(res, 200, await convertArq(ids, date, round2(Number(body.totalCop)), str(body.description, 300)));
+      return true;
+    }
+
+    case 'POST receipts/:id/arq-undo': {
+      requireOwner(v);
+      const current = getReceipt(id);
+      if (!current) throw new HttpError(404, 'El abono no existe.');
+      json(res, 200, receiptView(await undoArq(current)));
       return true;
     }
 

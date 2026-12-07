@@ -534,6 +534,9 @@ export interface Payment {
   /** Medio del abono de la cuota (p. ej. «ARQ») y su nota: lo recibido y la comisión. Solo para ti. */
   method?: string;
   receiptNotes?: string;
+  /** Vía ARQ: sigue en tu saldo de ARQ (sin pasar a pesos; su ingreso aún no va al Gestor). */
+  arqPending?: boolean;
+  convertedAt?: string | null;
   sync?: 'ok' | 'error' | null;
   syncError?: string | null;
   syncedAt?: string | null;
@@ -673,6 +676,8 @@ export interface Receipt {
   sendToFinance?: boolean;
   /** Registrado en modo «Poner al día» (no fue al Gestor). */
   catchUp?: boolean;
+  /** Pago vía ARQ: dólares que entraron a ARQ y si ya los pasaste a pesos (pending: sigue en ARQ, sin ir al Gestor). */
+  arq?: { usd: number; convertedAt: string | null; pending: boolean } | null;
   /** Descripción con la que queda el ingreso en el Gestor. */
   financeDescription?: string | null;
   /** La descripción del Gestor se escribió a mano (o vino de SmartBilling). */
