@@ -10454,7 +10454,7 @@ ul.scope-history__reason {
 
 .arq__convert {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: 1fr 1fr 1fr auto;
   align-items: end;
   gap: 12px;
   margin-top: 12px;
@@ -10471,4 +10471,18 @@ ul.scope-history__reason {
   .arq__convert {
     grid-template-columns: 1fr;
   }
+}
+
+.arq__history {
+  margin-top: 12px;
+}
+
+.arq__history summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--mute);
+}
+
+.hint--error {
+  color: var(--coral);
 }

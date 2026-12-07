@@ -334,8 +334,10 @@ function PaymentRow({
         </span>
         {p.paid && p.arqPending ? (
           <span className="hint">
-            ≈ {money(p.amountCop ?? 0, 'COP')} estimado · el ingreso va al Gestor cuando lo pases a pesos en{' '}
-            <Link to="/facturacion">Facturación → Saldo en ARQ</Link>
+            {p.arq && p.arq.convertedUsd > 0
+              ? `${money(p.arq.convertedUsd, 'USD')} ya en pesos (${money(p.arq.convertedCop, 'COP')}) · ${money(p.arq.leftUsd, 'USD')} siguen en ARQ, ≈ ${money(p.amountCop! - p.arq.convertedCop, 'COP')} · `
+              : `≈ ${money(p.amountCop ?? 0, 'COP')} estimado · `}
+            el ingreso va al Gestor a medida que lo pases a pesos en <Link to="/facturacion">Facturación → Saldo en ARQ</Link>
           </span>
         ) : p.paid && p.currency === 'USD' && p.amountCop ? (
           <span className="hint">
@@ -343,7 +345,7 @@ function PaymentRow({
             {p.trm ? ` · TRM ${p.trm.toLocaleString('es-CO')}` : ''}
           </span>
         ) : null}
-        {p.paid && p.sync === 'ok' && (
+        {p.paid && p.method !== 'ARQ' && p.sync === 'ok' && (
           <span className="sync sync--ok">
             ✓ En el Gestor financiero
             {p.financeGroup && (
@@ -357,7 +359,7 @@ function PaymentRow({
             )}
           </span>
         )}
-        {p.paid && p.sync === 'error' && (
+        {p.paid && p.method !== 'ARQ' && p.sync === 'error' && (
           <span className="sync sync--error" title={p.syncError ?? ''}>
             ⚠ No se registró en el Gestor: {p.syncError}{' '}
             <button className="linklike" disabled={busy} onClick={() => run(async () => onChange(await api<Payment>('POST', `payments/${p.id}/sync`)))}>
@@ -365,7 +367,7 @@ function PaymentRow({
             </button>
           </span>
         )}
-        {p.paid && !p.sync && !finance && !p.arqPending && (
+        {p.paid && !p.sync && !finance && p.method !== 'ARQ' && (
           <span className="hint">
             Sin registrar en el Gestor: conéctalo en <Link to="/configuracion">Configuración</Link> y pulsa{' '}
             <button className="linklike" disabled={busy} onClick={() => run(async () => onChange(await api<Payment>('POST', `payments/${p.id}/sync`)))}>
