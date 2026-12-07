@@ -86,6 +86,7 @@ function StatusPill({ p }: { p: Payment }) {
         {p.method === 'ARQ' && (
           <small className="pay-via" title={p.receiptNotes || 'Recibido en ARQ'}>
             vía ARQ{fee ? ` · comisión ${fee}` : ''}
+            {p.arqPending ? ' · en tu saldo de ARQ' : p.convertedAt ? ` · pasado a pesos el ${formatDate(p.convertedAt)}` : ''}
           </small>
         )}
       </span>
@@ -126,8 +127,7 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
       onDone(await api<Payment>('POST', `payments/${p.id}/paid`, {
           paid: true,
           paidAt: date,
-          ...(usd ? { trm: Number(trm) || null, amountCop: Number(cop) || null } : {}),
-          ...(arq ? { method: 'ARQ', receivedUsd: Number(net) } : {}),
+          ...(arq ? { method: 'ARQ', receivedUsd: Number(net) } : usd ? { trm: Number(trm) || null, amountCop: Number(cop) || null } : {}),
         }));
     });
 
@@ -164,6 +164,7 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
               </span>
             </label>
           )}
+          {!arq && (
           <label className="field">
             <span className="field__label">TRM</span>
             <span className="input">
@@ -176,6 +177,8 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
               />
             </span>
           </label>
+          )}
+          {!arq && (
           <label className="field">
             <span className="field__label">Pesos recibidos (COP)</span>
             <span className="input">
@@ -188,6 +191,7 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
               />
             </span>
           </label>
+          )}
         </>
       )}
       <div className="actions actions--tight">
@@ -201,8 +205,9 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
       <p className="hint">
         {arq ? (
           <>
-            La cuota queda pagada completa ({money(p.amount, 'USD')}). ARQ cobró {money(fee, 'USD')} de comisión; al Gestor va lo que entró (
-            {money(base, 'USD')}) en pesos a la TRM, con la nota «vía ARQ».
+            La cuota queda pagada completa ({money(p.amount, 'USD')}); ARQ cobró {money(fee, 'USD')} de comisión. Los {money(base, 'USD')} quedan en
+            tu saldo de ARQ: cuando los pases a pesos, regístralo en Facturación → Saldo en ARQ con los pesos que te llegaron y ahí entra el
+            ingreso al Gestor.
           </>
         ) : (
           <>
@@ -327,7 +332,12 @@ function PaymentRow({
             </Link>
           )}
         </span>
-        {p.paid && p.currency === 'USD' && p.amountCop ? (
+        {p.paid && p.arqPending ? (
+          <span className="hint">
+            ≈ {money(p.amountCop ?? 0, 'COP')} estimado · el ingreso va al Gestor cuando lo pases a pesos en{' '}
+            <Link to="/facturacion">Facturación → Saldo en ARQ</Link>
+          </span>
+        ) : p.paid && p.currency === 'USD' && p.amountCop ? (
           <span className="hint">
             Recibido {money(p.amountCop, 'COP')}
             {p.trm ? ` · TRM ${p.trm.toLocaleString('es-CO')}` : ''}
@@ -355,7 +365,7 @@ function PaymentRow({
             </button>
           </span>
         )}
-        {p.paid && !p.sync && !finance && (
+        {p.paid && !p.sync && !finance && !p.arqPending && (
           <span className="hint">
             Sin registrar en el Gestor: conéctalo en <Link to="/configuracion">Configuración</Link> y pulsa{' '}
             <button className="linklike" disabled={busy} onClick={() => run(async () => onChange(await api<Payment>('POST', `payments/${p.id}/sync`)))}>

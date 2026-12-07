@@ -9,6 +9,7 @@ import { ReceiptDetail } from './ReceiptDetail';
 import { ReceiptForm } from './ReceiptForm';
 import { ReportsTab } from './Reports';
 import { CatchUpBanner, useCatchUp } from './CatchUp';
+import { ArqBalance } from './Arq';
 
 const TABS = { cuentas: 'Cuentas de cobro', abonos: 'Abonos', reportes: 'Reportes', importar: 'Importar de SmartBilling' } as const;
 type Tab = keyof typeof TABS;
@@ -164,6 +165,15 @@ function ReceiptsTab() {
     });
   };
 
+  const undoArq = (r: Receipt) => {
+    if (!confirm('¿Deshacer el paso a pesos? El pago vuelve a tu saldo de ARQ y su ingreso sale del Gestor.')) return;
+    run(async () => {
+      await api('POST', `receipts/${r.id}/arq-undo`);
+      reload();
+      toast('El pago volvió a tu saldo de ARQ.');
+    });
+  };
+
   return (
     <section className="section section--flush">
       <div className="toolbar">
@@ -311,7 +321,7 @@ function ReceiptsTab() {
                 </button>
               </span>
             </div>
-            {openId === r.id && <ReceiptDetail r={r} onUngroup={ungroup} onDelete={r.paymentId ? undefined : () => remove(r)} onEdit={r.paymentId ? undefined : () => { setEditing(r); setTimeout(() => document.querySelector('.receipt-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} />}
+            {openId === r.id && <ReceiptDetail r={r} onUngroup={ungroup} onArqUndo={() => undoArq(r)} onDelete={r.paymentId ? undefined : () => remove(r)} onEdit={r.paymentId ? undefined : () => { setEditing(r); setTimeout(() => document.querySelector('.receipt-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} />}
             </Fragment>
           ))}
         </div>
@@ -334,6 +344,7 @@ export function BillingPage() {
         <p>Lo que antes vivía en SmartBilling. Cada abono queda como ingreso en tu Gestor financiero.</p>
       </PageHead>
       <CatchUpBanner mode={catchUp.data} />
+      <ArqBalance />
       <div className="tabs" role="tablist">
         {(Object.keys(TABS) as Tab[]).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'is-active' : ''} onClick={() => navigate(`/facturacion?tab=${k}`, true)}>
