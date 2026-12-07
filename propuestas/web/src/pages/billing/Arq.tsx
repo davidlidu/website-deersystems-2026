@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, docDate, formatMoney, today, useApi } from '../../lib';
 import { Link, MoneyInput, useAction, useToast } from '../../ui';
 
@@ -42,14 +42,65 @@ export function ArqBalance() {
   const { data, setData } = useApi<Overview>('billing/arq');
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(today());
-  const [usd, setUsd] = useState('');
-  const [cop, setCop] = useState('');
+  // Escribes el monto en la moneda que elijas; el otro se calcula con la tasa (la TRM del día, editable). Si corriges
+  // el calculado (p. ej. con lo exacto que muestra ARQ), la tasa se ajusta.
+  const [cur, setCur] = useState<'COP' | 'USD'>('COP');
+  const [amount, setAmount] = useState('');
+  const [rate, setRate] = useState('');
+  const [rateTouched, setRateTouched] = useState(false);
+  const [other, setOther] = useState('');
   const { busy, run } = useAction();
   const toast = useToast();
+
+  const calc = (value: string, r: string, c = cur) => {
+    const v = Number(value);
+    const t = Number(r);
+    if (!v || !t) return '';
+    return c === 'COP' ? String(Math.round((v / t) * 100) / 100) : String(Math.round(v * t));
+  };
+  useEffect(() => {
+    if (!open || rateTouched) return;
+    api<{ trm: number | null }>('GET', `trm?date=${date}`)
+      .then((r) => {
+        if (!r.trm) return;
+        setRate(String(r.trm));
+        setOther((o) => calc(amount, String(r.trm)) || o);
+      })
+      .catch(() => {});
+  }, [open, date]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!data || (!data.items.length && !data.conversions.length)) return null;
 
+  const usd = cur === 'USD' ? amount : other;
+  const cop = cur === 'COP' ? amount : other;
   const trm = Number(usd) && Number(cop) ? Number(cop) / Number(usd) : 0;
   const tooMuch = Number(usd) > data.usd + 0.01;
+
+  const changeAmount = (v: string) => {
+    setAmount(v);
+    setOther(calc(v, rate));
+  };
+  const changeRate = (v: string) => {
+    setRate(v);
+    setRateTouched(true);
+    setOther(calc(amount, v));
+  };
+  const changeOther = (v: string) => {
+    setOther(v);
+    const a = Number(amount);
+    const o = Number(v);
+    if (a && o) {
+      setRate(String(Math.round((cur === 'COP' ? a / o : o / a) * 100) / 100));
+      setRateTouched(true);
+    }
+  };
+  const changeCur = (c: 'COP' | 'USD') => {
+    if (c === cur) return;
+    setCur(c);
+    // Se conservan las cifras: lo que estaba calculado pasa a ser lo escrito.
+    setAmount(other);
+    setOther(amount);
+  };
 
   const convert = () =>
     run(async () => {
@@ -58,8 +109,9 @@ export function ArqBalance() {
       if (r.warning) toast(`Pasado a pesos, pero el Gestor respondió: ${r.warning} Puedes reintentarlo abajo.`, true);
       else toast(`Listo: ${formatMoney(Number(cop))} registrados en tu Gestor financiero.`);
       setOpen(false);
-      setUsd('');
-      setCop('');
+      setAmount('');
+      setOther('');
+      setRateTouched(false);
     });
   const undo = (c: Conversion) => {
     if (!confirm(`¿Deshacer el paso a pesos del ${docDate(c.date)} (${formatMoney(c.usd, 'USD')} → ${formatMoney(c.cop)})? Su ingreso sale del Gestor y esos dólares vuelven al saldo de ARQ.`)) return;
@@ -85,10 +137,7 @@ export function ArqBalance() {
         {data.items.length > 0 && (
           <button
             className="btn btn--primary btn--sm"
-            onClick={() => {
-              setOpen(!open);
-              if (!usd) setUsd(String(data.usd));
-            }}
+            onClick={() => setOpen(!open)}
           >
             {open ? 'Cerrar' : 'Pasar a pesos'}
           </button>
@@ -104,15 +153,35 @@ export function ArqBalance() {
             </span>
           </label>
           <label className="field">
-            <span className="field__label">Dólares que pasaste (USD)</span>
+            <span className="field__label">Moneda a depositar</span>
             <span className="input">
-              <MoneyInput value={usd} onChange={setUsd} />
+              <select value={cur} onChange={(e) => changeCur(e.target.value as 'COP' | 'USD')}>
+                <option value="COP">Pesos (COP)</option>
+                <option value="USD">Dólares (USD)</option>
+              </select>
             </span>
           </label>
           <label className="field">
-            <span className="field__label">Pesos que te llegaron (COP)</span>
+            <span className="field__label">{cur === 'COP' ? 'Pesos que te llegaron' : 'Dólares que pasaste'}</span>
             <span className="input">
-              <MoneyInput value={cop} onChange={setCop} />
+              <MoneyInput value={amount} onChange={changeAmount} />
+            </span>
+            {cur === 'USD' && data.usd > 0 && (
+              <button type="button" className="linklike field__hint" onClick={() => changeAmount(String(data.usd))}>
+                Todo el saldo ({formatMoney(data.usd, 'USD')})
+              </button>
+            )}
+          </label>
+          <label className="field">
+            <span className="field__label">Tasa (COP por USD)</span>
+            <span className="input">
+              <MoneyInput value={rate} onChange={changeRate} />
+            </span>
+          </label>
+          <label className="field">
+            <span className="field__label">{cur === 'COP' ? 'Equivale a (USD)' : 'Equivale a (COP)'}</span>
+            <span className="input">
+              <MoneyInput value={other} onChange={changeOther} />
             </span>
           </label>
           <button className="btn btn--primary btn--sm" disabled={busy || !Number(usd) || !Number(cop) || tooMuch} onClick={convert}>
@@ -121,7 +190,7 @@ export function ArqBalance() {
           <p className={`hint${tooMuch ? ' hint--error' : ''}`}>
             {tooMuch
               ? `En tu saldo hay ${formatMoney(data.usd, 'USD')}.`
-              : `${trm ? `TRM efectiva: ${num(trm)} por dólar. ` : ''}Puedes pasarlo por partes: se descuenta del saldo empezando por los pagos más antiguos y entra al Gestor con esta fecha.`}
+              : `${trm ? `${formatMoney(Number(usd), 'USD')} → ${formatMoney(Number(cop))} (TRM efectiva ${num(trm)}). ` : ''}La tasa viene con la TRM del día; si ARQ te muestra otro valor, corrige el equivalente y la tasa se ajusta. Se descuenta del saldo empezando por los pagos más antiguos y entra al Gestor con esta fecha.`}
           </p>
         </div>
       )}

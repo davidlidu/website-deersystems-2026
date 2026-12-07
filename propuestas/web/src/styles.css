@@ -10454,8 +10454,8 @@ ul.scope-history__reason {
 
 .arq__convert {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr auto;
-  align-items: end;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
   margin-top: 12px;
   padding-top: 14px;
@@ -10485,4 +10485,20 @@ ul.scope-history__reason {
 
 .hint--error {
   color: var(--coral);
+}
+
+.arq__convert .btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.field__hint {
+  justify-self: start;
+  font-size: 0.78rem;
+}
+
+@media (min-width: 721px) and (max-width: 980px) {
+  .arq__convert {
+    grid-template-columns: 1fr 1fr;
+  }
 }
