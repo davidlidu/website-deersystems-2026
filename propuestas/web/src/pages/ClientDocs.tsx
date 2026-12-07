@@ -99,7 +99,7 @@ function ProjectFiles({ files, client }: { files: ProjectFile[]; client: boolean
   );
 }
 
-type Category = 'contrato' | 'rut' | 'legal' | 'presentacion' | 'propuesta' | 'factura' | 'tecnico' | 'otro';
+type Category = 'contrato' | 'rut' | 'legal' | 'presentacion' | 'propuesta' | 'informe' | 'factura' | 'tecnico' | 'otro';
 
 const CATEGORY: Record<Category, string> = {
   contrato: 'Contratos',
@@ -107,6 +107,7 @@ const CATEGORY: Record<Category, string> = {
   legal: 'Legales',
   presentacion: 'Presentaciones',
   propuesta: 'Propuestas',
+  informe: 'Informes',
   factura: 'Facturación',
   tecnico: 'Técnicos y accesos',
   otro: 'Otros',

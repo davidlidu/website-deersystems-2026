@@ -23,7 +23,7 @@ import { notify } from './notify.ts';
  * El equipo de DeerSystems no la ve.
  */
 
-export const CATEGORIES = ['contrato', 'rut', 'legal', 'presentacion', 'propuesta', 'factura', 'tecnico', 'otro'] as const;
+export const CATEGORIES = ['contrato', 'rut', 'legal', 'presentacion', 'propuesta', 'informe', 'factura', 'tecnico', 'otro'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 sqlite.exec(`
@@ -164,6 +164,37 @@ async function content(r: Row): Promise<{ name: string; mime: string; data: Buff
 }
 
 export const publicDocUrl = (token: string) => `${PARTNERS_URL}/d/${token}`;
+
+/** Los documentos del proyecto que se pueden anexar al cierre (informes, presentaciones…), los más nuevos primero. */
+export function projectAnnexes(projectId: number) {
+  const rows = sqlite.prepare('SELECT * FROM client_documents WHERE project_id = ? ORDER BY created_at DESC, id DESC').all(projectId) as unknown as Row[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    mime: r.mime,
+    size: r.size,
+    createdAt: r.created_at,
+    shared: r.visibility === 'shared',
+    publicUrl: r.share_token ? publicDocUrl(r.share_token) : null,
+  }));
+}
+
+/**
+ * Anexa documentos del proyecto a un correo: quedan visibles para el cliente en su espacio y con enlace público
+ * (se abren sin iniciar sesión; los HTML se ven como página). Devuelve el nombre y el enlace de cada uno.
+ */
+export function shareAnnexes(projectId: number, ids: number[]): { name: string; url: string }[] {
+  const out: { name: string; url: string }[] = [];
+  for (const id of [...new Set(ids)]) {
+    const r = get(id);
+    if (!r || r.project_id !== projectId) continue;
+    const token = r.share_token ?? randomBytes(24).toString('base64url');
+    sqlite.prepare("UPDATE client_documents SET share_token = ?, visibility = 'shared', updated_at = ? WHERE id = ?").run(token, now(), r.id);
+    out.push({ name: r.name.replace(/\.(html?|pdf)$/i, ''), url: publicDocUrl(token) });
+  }
+  return out;
+}
 
 const VIEWABLE = /^(application\/pdf|text\/html|image\/(png|jpe?g|gif|webp))/i;
 

@@ -10502,3 +10502,39 @@ ul.scope-history__reason {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Cierre: destinatarios con acceso y anexos */
+.closing-to,
+.closing-annexes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.closing-to__item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.closing-to__item.is-on {
+  border-color: var(--verde);
+  background: rgba(126, 217, 87, 0.06);
+}
+
+.closing-to__item > span {
+  display: grid;
+  min-width: 0;
+}
+
+.closing-to__item small {
+  overflow: hidden;
+  color: var(--mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -6,6 +6,7 @@ import { brandedMessage } from '../mail.ts';
 import type { Viewer } from './auth.ts';
 import { actor, EMAIL_RE, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
+import { projectAnnexes, shareAnnexes } from './clientDocs.ts';
 import { createFormLink, formLinkState, type Field, type FormDef } from './forms.ts';
 import { notify } from './notify.ts';
 
@@ -194,6 +195,8 @@ interface Closing {
   sentAt: string;
   to: string[];
   modalities: Modality[];
+  /** Informes y documentos anexos (con su enlace público). */
+  annexes?: { name: string; url: string }[];
 }
 const closingKey = (projectId: number) => `project_closing:${projectId}`;
 const fmt = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
@@ -216,7 +219,12 @@ function defaults(p: db.Project) {
     '',
     'Nos ayudaría mucho que respondas una encuesta corta sobre cómo te fue: son unos 3 minutos y nos sirve para mejorar.',
   ].join('\n');
-  return { to, subject: `Cierre del proyecto ${p.name} · DeerSystems`, message };
+  // Para elegir los destinatarios: las cuentas con acceso al proyecto y el correo del cliente.
+  const recipients = [
+    ...accounts.map((a) => ({ email: a.email.toLowerCase(), name: a.name, hint: 'Acceso al portal' })),
+    ...(client?.email ? [{ email: client.email.toLowerCase(), name: client.contact_name || client.name, hint: 'Correo del cliente' }] : []),
+  ].filter((r, i, all) => all.findIndex((x) => x.email === r.email) === i);
+  return { to, recipients, subject: `Cierre del proyecto ${p.name} · DeerSystems`, message };
 }
 
 function stateOf(p: db.Project) {
@@ -227,7 +235,7 @@ function stateOf(p: db.Project) {
     eligible: progress.total > 0 && progress.percent === 100,
     progress,
     status: p.status,
-    sent: saved && link ? { at: saved.sentAt, to: saved.to, modalities: saved.modalities, survey: link } : null,
+    sent: saved && link ? { at: saved.sentAt, to: saved.to, modalities: saved.modalities, survey: link, annexes: saved.annexes ?? [] } : null,
   };
 }
 
@@ -250,6 +258,7 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
         ),
         core: core(p.name).filter((f) => f.type !== 'seccion').map((f) => f.label),
         ...defaults(p),
+        annexes: projectAnnexes(p.id),
       });
       return true;
     }
@@ -268,6 +277,10 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
       const bad = [...to, ...cc].find((e) => !EMAIL_RE.test(e));
       if (!to.length) throw new HttpError(400, 'Escribe al menos un correo de destino.');
       if (bad) throw new HttpError(400, `Revisa el correo: ${bad}`);
+      if (to.length + cc.length > 20) throw new HttpError(400, 'Máximo 20 destinatarios.');
+      // Informes adicionales: quedan visibles para el cliente y con enlace público (se abren sin iniciar sesión).
+      const annexIds = (Array.isArray(body.annexIds) ? body.annexIds : []).map(Number).filter((n: number) => n > 0);
+      const annexes = shareAnnexes(p.id, annexIds);
       const def = surveyFor(p, modalities);
       const link = createFormLink(def, p.client_id, p.id, to);
       const subject = str(body.subject, 200) || `Cierre del proyecto ${p.name} · DeerSystems`;
@@ -276,7 +289,12 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
         subject,
         eyebrow: 'Cierre del proyecto',
         title: `Cerramos «${p.name}»: gracias por confiar en DeerSystems`,
-        body: String(body.message ?? '').trim().slice(0, 8000) || defaults(p).message,
+        body: [
+          String(body.message ?? '').trim().slice(0, 8000) || defaults(p).message,
+          ...(annexes.length
+            ? [`**${annexes.length === 1 ? 'Informe adicional' : 'Informes adicionales'}** (se abren sin iniciar sesión):\n${annexes.map((x) => `- [${x.name.replace(/[[\]]/g, '')}](${x.url})`).join('\n')}`]
+            : []),
+        ].join('\n\n'),
         cta: { label: 'Responder la encuesta (3 minutos)', url: link.url },
         footnote: 'Si tienes preguntas o quieres seguir con una nueva etapa, responde este correo.',
       });
@@ -288,9 +306,9 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
         throw err instanceof google.GoogleError ? new HttpError(502, err.message) : err;
       }
       const sentAt = new Date().toISOString();
-      db.setSetting(closingKey(p.id), { linkId: link.id, sentAt, to: [...to, ...cc], modalities } satisfies Closing);
+      db.setSetting(closingKey(p.id), { linkId: link.id, sentAt, to: [...to, ...cc], modalities, annexes } satisfies Closing);
       const a = actor(v);
-      db.logActivity({ projectId: p.id, actorKind: a.kind, actorName: a.name, type: 'project_closing', data: { to: [...to, ...cc], survey: link.url } });
+      db.logActivity({ projectId: p.id, actorKind: a.kind, actorName: a.name, type: 'project_closing', data: { to: [...to, ...cc], survey: link.url, annexes: annexes.map((x) => x.name) } });
       notify('form_requested', { actor: v, projectId: p.id, title: `Encuesta de satisfacción de «${p.name}»`, body: 'Cuéntanos cómo te fue: son unos 3 minutos.', path: `/f/${link.token}` });
       if (body.finalize === true && p.status !== 'finalizado') {
         db.updateProject(p.id, { status: 'finalizado' });
