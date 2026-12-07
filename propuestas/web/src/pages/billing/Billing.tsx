@@ -165,15 +165,6 @@ function ReceiptsTab() {
     });
   };
 
-  const undoArq = (r: Receipt) => {
-    if (!confirm('¿Deshacer el paso a pesos? El pago vuelve a tu saldo de ARQ y su ingreso sale del Gestor.')) return;
-    run(async () => {
-      await api('POST', `receipts/${r.id}/arq-undo`);
-      reload();
-      toast('El pago volvió a tu saldo de ARQ.');
-    });
-  };
-
   return (
     <section className="section section--flush">
       <div className="toolbar">
@@ -321,7 +312,7 @@ function ReceiptsTab() {
                 </button>
               </span>
             </div>
-            {openId === r.id && <ReceiptDetail r={r} onUngroup={ungroup} onArqUndo={() => undoArq(r)} onDelete={r.paymentId ? undefined : () => remove(r)} onEdit={r.paymentId ? undefined : () => { setEditing(r); setTimeout(() => document.querySelector('.receipt-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} />}
+            {openId === r.id && <ReceiptDetail r={r} onUngroup={ungroup} onDelete={r.paymentId ? undefined : () => remove(r)} onEdit={r.paymentId ? undefined : () => { setEditing(r); setTimeout(() => document.querySelector('.receipt-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} />}
             </Fragment>
           ))}
         </div>

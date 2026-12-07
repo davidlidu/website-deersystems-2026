@@ -6,10 +6,12 @@ import { Link } from '../../ui';
  * Detalle de un abono (al abrirlo en una lista): notas del pago arriba, los datos en columnas y, abajo,
  * cómo quedó en el Gestor financiero, con el botón para editarlo (lo que se cambie se actualiza allá).
  */
-export function ReceiptDetail({ r, onEdit, onUngroup, onDelete, onArqUndo }: { r: Receipt; onEdit?: () => void; onUngroup?: (ref: string) => void; onDelete?: () => void; onArqUndo?: () => void }) {
+export function ReceiptDetail({ r, onEdit, onUngroup, onDelete }: { r: Receipt; onEdit?: () => void; onUngroup?: (ref: string) => void; onDelete?: () => void }) {
   const off = r.sendToFinance === false && r.sync !== 'error';
-  const status = r.arq?.pending ? (
-    <span className="sync sync--off">En tu saldo de ARQ · entra al Gestor cuando lo pases a pesos</span>
+  const status = r.arq ? (
+    <span className="sync sync--off">
+      {r.arq.pending ? 'Entra al Gestor a medida que lo pases a pesos (Saldo en ARQ)' : 'Entró al Gestor con sus pasos a pesos (Saldo en ARQ)'}
+    </span>
   ) : off ? (
     <span className="sync sync--off">No se envía al Gestor</span>
   ) : r.sync === 'ok' ? (
@@ -30,15 +32,8 @@ export function ReceiptDetail({ r, onEdit, onUngroup, onDelete, onArqUndo }: { r
             <>
               {formatMoney(r.arq.usd, 'USD')} recibidos
               <small>
-                {r.arq.convertedAt ? `Pasado a pesos el ${docDate(r.arq.convertedAt)}` : 'Sigue en ARQ: los pesos son un estimado'}
-                {r.arq.convertedAt && onArqUndo && (
-                  <>
-                    {' · '}
-                    <button className="linklike" onClick={onArqUndo}>
-                      Deshacer
-                    </button>
-                  </>
-                )}
+                {r.arq.convertedUsd > 0 ? `${formatMoney(r.arq.convertedUsd, 'USD')} pasados a pesos (${formatMoney(r.arq.convertedCop)})` : 'Nada pasado a pesos aún'}
+                {r.arq.leftUsd > 0 ? ` · ${formatMoney(r.arq.leftUsd, 'USD')} siguen en ARQ` : r.arq.convertedAt ? ` · completo el ${docDate(r.arq.convertedAt)}` : ''}
               </small>
             </>,
           ],

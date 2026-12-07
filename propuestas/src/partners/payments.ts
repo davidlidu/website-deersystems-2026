@@ -143,7 +143,7 @@ function view(r: Row, v: Viewer) {
 /** Por dónde entró el pago (p. ej. ARQ) y la nota del abono: «Recibido en ARQ: US$ 447 (comisión US$ 3)». */
 function receivedVia(r: Row) {
   const receipt = r.paid ? billing.receiptForPayment(r.id) : undefined;
-  return receipt ? { method: receipt.method, receiptNotes: receipt.notes, arqPending: billing.inArq(receipt), convertedAt: receipt.converted_at } : {};
+  return receipt ? { method: receipt.method, receiptNotes: receipt.notes, arqPending: billing.inArq(receipt), convertedAt: receipt.converted_at, arq: receipt.arq_usd !== null ? billing.receiptView(receipt).arq : null } : {};
 }
 
 /** ARQ: el cliente paga en USD, ARQ descuenta su comisión y el neto queda en tu cuenta de ARQ (en dólares). */
@@ -190,7 +190,7 @@ async function syncPaid(r: Row, opts: { sync?: boolean; method?: string; notes?:
   // Cuota nueva pagada en modo «Poner al día»: deja la cuenta al día sin llevar el ingreso al Gestor.
   if (!current) billing.applyCatchUp(saved.id);
   // Vía ARQ: el abono queda en el saldo de ARQ (sin ir al Gestor) hasta que lo pases a pesos.
-  if (opts.arqUsd !== undefined) sqlite.prepare('UPDATE receipts SET arq_usd = ?, converted_at = NULL WHERE id = ?').run(opts.arqUsd, saved.id);
+  if (opts.arqUsd !== undefined) sqlite.prepare('UPDATE receipts SET arq_usd = ?, arq_trm = trm, converted_at = NULL WHERE id = ?').run(opts.arqUsd, saved.id);
   if (opts.sync !== false) await billing.syncReceipt(billing.getReceipt(saved.id) ?? saved);
   return get(r.id)!;
 }

@@ -537,6 +537,7 @@ export interface Payment {
   /** Vía ARQ: sigue en tu saldo de ARQ (sin pasar a pesos; su ingreso aún no va al Gestor). */
   arqPending?: boolean;
   convertedAt?: string | null;
+  arq?: ArqState | null;
   sync?: 'ok' | 'error' | null;
   syncError?: string | null;
   syncedAt?: string | null;
@@ -647,6 +648,17 @@ export interface ReceiptApplication {
   amountCop: number;
 }
 
+/** Un pago vía ARQ: dólares que entraron, cuánto ya pasaste a pesos (y en cuántos pesos) y cuánto sigue en ARQ. */
+export interface ArqState {
+  usd: number;
+  convertedUsd: number;
+  convertedCop: number;
+  leftUsd: number;
+  /** Fecha en que terminaste de pasarlo a pesos (null: sigue todo o parte en ARQ). */
+  convertedAt: string | null;
+  pending: boolean;
+}
+
 export interface Receipt {
   id: number;
   clientId?: number;
@@ -677,7 +689,7 @@ export interface Receipt {
   /** Registrado en modo «Poner al día» (no fue al Gestor). */
   catchUp?: boolean;
   /** Pago vía ARQ: dólares que entraron a ARQ y si ya los pasaste a pesos (pending: sigue en ARQ, sin ir al Gestor). */
-  arq?: { usd: number; convertedAt: string | null; pending: boolean } | null;
+  arq?: ArqState | null;
   /** Descripción con la que queda el ingreso en el Gestor. */
   financeDescription?: string | null;
   /** La descripción del Gestor se escribió a mano (o vino de SmartBilling). */
