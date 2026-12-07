@@ -136,9 +136,19 @@ function view(r: Row, v: Viewer) {
     invoiceId: r.invoice_id,
     invoiceNumber: r.invoice_id ? (billing.getInvoice(r.invoice_id)?.number ?? null) : null,
     // Lo del Gestor (pesos recibidos, TRM, sincronización) es solo para ti. La sincronización es la del abono.
-    ...(owner ? { amountCop: r.amount_cop, trm: r.trm, ...syncOf(r) } : {}),
+    ...(owner ? { amountCop: r.amount_cop, trm: r.trm, ...syncOf(r), ...receivedVia(r) } : {}),
   };
 }
+
+/** Por dónde entró el pago (p. ej. ARQ) y la nota del abono: «Recibido en ARQ: US$ 447 (comisión US$ 3)». */
+function receivedVia(r: Row) {
+  const receipt = r.paid ? billing.receiptForPayment(r.id) : undefined;
+  return receipt ? { method: receipt.method, receiptNotes: receipt.notes } : {};
+}
+
+/** ARQ: el cliente paga en USD, ARQ descuenta su comisión y el neto queda en tu cuenta de ARQ (en dólares). */
+export const ARQ = 'ARQ';
+const usd = (n: number) => `US$ ${n.toLocaleString('es-CO', { maximumFractionDigits: 2 })}`;
 
 function visiblePayment(id: number, v: Viewer): Row {
   const r = get(id);
@@ -154,7 +164,7 @@ function visiblePayment(id: number, v: Viewer): Row {
  * La cuota pagada es un abono del cliente (billing.ts): ahí vive el ingreso del Gestor.
  * Pagada → crea o actualiza su abono y lo sincroniza. Desmarcar o borrar la cuota quita el abono (ver rutas).
  */
-async function syncPaid(r: Row, opts: { sync?: boolean } = {}): Promise<Row> {
+async function syncPaid(r: Row, opts: { sync?: boolean; method?: string; notes?: string } = {}): Promise<Row> {
   if (!r.paid) return r;
   // Pagada por los abonos de su cuenta de cobro: el ingreso ya está ahí; otro abono lo duplicaría.
   if (billing.paidByInvoice(r.id)) return r;
@@ -172,8 +182,8 @@ async function syncPaid(r: Row, opts: { sync?: boolean } = {}): Promise<Row> {
       amount: r.amount,
       trm: r.trm,
       date: r.paid_at ?? todayBogota(),
-      method: current?.method || 'Transferencia',
-      notes: current?.notes ?? '',
+      method: opts.method ?? (current?.method || 'Transferencia'),
+      notes: opts.notes ?? current?.notes ?? '',
     },
     current ? { id: current.id } : { financeRef: `deersystems-pago-${r.id}` },
   );
@@ -364,15 +374,28 @@ export async function handlePayments(route: string, id: number, req: IncomingMes
         const paidAt = optDate(body.paidAt) ?? todayBogota();
         let amountCop = r.amount;
         let trm: number | null = null;
+        // Vía ARQ (solo cuotas en USD): la cuota queda pagada completa; al Gestor va lo que de verdad entró (el neto).
+        const arq = r.currency === 'USD' && body.method === ARQ;
+        let via: { method: string; notes: string } | undefined;
         if (r.currency === 'USD') {
           trm = Number(body.trm) > 0 ? Number(body.trm) : await trmForProject(r.project_id, paidAt);
+          let base = r.amount;
+          if (arq) {
+            const net = Math.round(Number(body.receivedUsd) * 100) / 100;
+            if (!(net > 0 && net <= r.amount)) throw new HttpError(400, `Escribe cuántos dólares entraron a ARQ (entre 0 y ${usd(r.amount)}).`);
+            const fee = Math.round((r.amount - net) * 100) / 100;
+            base = net;
+            via = { method: ARQ, notes: `Recibido en ARQ: ${usd(net)}${fee > 0 ? ` (comisión ARQ ${usd(fee)})` : ''}` };
+          }
           const given = Number(body.amountCop);
-          amountCop = given > 0 ? Math.round(given * 100) / 100 : trm ? Math.round(r.amount * trm) : 0;
+          amountCop = given > 0 ? Math.round(given * 100) / 100 : trm ? Math.round(base * trm) : 0;
           if (!amountCop) throw new HttpError(400, 'No se pudo obtener la TRM. Escribe cuántos pesos recibiste.');
         }
         sqlite
           .prepare('UPDATE payments SET paid = 1, paid_at = ?, amount_cop = ?, trm = ?, updated_at = ? WHERE id = ?')
           .run(paidAt, amountCop, trm, now(), r.id);
+        json(res, 200, view(await syncPaid(get(r.id)!, via ?? { method: 'Transferencia', notes: '' }), v));
+        return true;
       }
       json(res, 200, view(await syncPaid(get(r.id)!), v));
       return true;

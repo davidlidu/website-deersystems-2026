@@ -611,7 +611,9 @@ function incomeDescription(r: ReceiptRow): string {
   if (applied.length === 1) parts.push(`cuenta de cobro ${applied[0].number}`);
   else if (applied.length > 1) parts.push(`cuentas de cobro ${applied.map((a) => a.number).join(', ')}`);
   if (r.currency === 'USD') parts.push(`${money(r.amount, 'USD')}${r.trm ? ` a TRM ${r.trm.toLocaleString('es-CO')}` : ''}`);
-  if (!payment && r.notes) parts.push(r.notes.slice(0, 120));
+  // Pagos vía ARQ: lo recibido y la comisión quedan en la descripción del ingreso.
+  if (r.method === 'ARQ') parts.push(r.notes ? r.notes.slice(0, 120) : 'vía ARQ');
+  else if (!payment && r.notes) parts.push(r.notes.slice(0, 120));
   return parts.join(' · ');
 }
 

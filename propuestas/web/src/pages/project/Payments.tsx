@@ -33,6 +33,9 @@ interface PaymentsResponse {
   finance?: boolean;
 }
 
+/** Lo que ARQ descuenta por cada pago recibido (editable al registrar el pago). */
+const ARQ_FEE = 3;
+
 /** La TRM fija del proyecto, para que marcar un pago en USD la use en vez de la del día. */
 const ProjectTrm = createContext<number | null>(null);
 
@@ -72,13 +75,22 @@ function Totals({ payments }: { payments: Payment[] }) {
 }
 
 function StatusPill({ p }: { p: Payment }) {
-  if (p.paid)
+  if (p.paid) {
+    const fee = p.receiptNotes?.match(/comisión ARQ ([^)]+)/)?.[1];
     return (
-      <span className="pill pill--completada" title={p.paidByInvoice ? 'Pagada con los abonos registrados en su cuenta de cobro.' : undefined}>
-        Pagado el {formatDate(p.paidAt)}
-        {p.paidByInvoice && p.invoiceNumber ? ` · CC ${p.invoiceNumber}` : ''}
+      <span className="pill-stack pill-stack--start">
+        <span className="pill pill--completada" title={p.paidByInvoice ? 'Pagada con los abonos registrados en su cuenta de cobro.' : undefined}>
+          Pagado el {formatDate(p.paidAt)}
+          {p.paidByInvoice && p.invoiceNumber ? ` · CC ${p.invoiceNumber}` : ''}
+        </span>
+        {p.method === 'ARQ' && (
+          <small className="pay-via" title={p.receiptNotes || 'Recibido en ARQ'}>
+            vía ARQ{fee ? ` · comisión ${fee}` : ''}
+          </small>
+        )}
       </span>
     );
+  }
   if (p.dueDate && p.dueDate < today()) return <span className="pill pill--bloqueada">Vencido</span>;
   return <span className="pill pill--pendiente">Pendiente</span>;
 }
@@ -92,6 +104,11 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
   const { busy, run } = useAction();
   const usd = p.currency === 'USD';
   const fixed = useContext(ProjectTrm);
+  // ARQ: el cliente paga en USD y ARQ descuenta su comisión (US$ 3 por pago); entra el neto a tu cuenta de ARQ.
+  const [arq, setArq] = useState(false);
+  const [net, setNet] = useState(String(Math.max(p.amount - ARQ_FEE, 0)));
+  const base = arq ? Number(net) || 0 : p.amount; // los dólares que de verdad entraron
+  const fee = arq ? Math.round((p.amount - base) * 100) / 100 : 0;
 
   useEffect(() => {
     if (!usd) return;
@@ -99,14 +116,19 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
       .then((r) => {
         if (!r.trm) return;
         setTrm(String(r.trm));
-        if (!copTouched) setCop(String(Math.round(p.amount * r.trm)));
+        if (!copTouched) setCop(String(Math.round(base * r.trm)));
       })
       .catch(() => {});
-  }, [date, usd, p.amount, copTouched, fixed]);
+  }, [date, usd, base, copTouched, fixed]);
 
   const submit = () =>
     run(async () => {
-      onDone(await api<Payment>('POST', `payments/${p.id}/paid`, { paid: true, paidAt: date, ...(usd ? { trm: Number(trm) || null, amountCop: Number(cop) || null } : {}) }));
+      onDone(await api<Payment>('POST', `payments/${p.id}/paid`, {
+          paid: true,
+          paidAt: date,
+          ...(usd ? { trm: Number(trm) || null, amountCop: Number(cop) || null } : {}),
+          ...(arq ? { method: 'ARQ', receivedUsd: Number(net) } : {}),
+        }));
     });
 
   return (
@@ -120,13 +142,36 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
       {usd && (
         <>
           <label className="field">
+            <span className="field__label">Medio</span>
+            <span className="input">
+              <select
+                value={arq ? 'ARQ' : 'Transferencia'}
+                onChange={(e) => {
+                  setArq(e.target.value === 'ARQ');
+                  setCopTouched(false);
+                }}
+              >
+                <option value="Transferencia">Transferencia</option>
+                <option value="ARQ">ARQ (USD)</option>
+              </select>
+            </span>
+          </label>
+          {arq && (
+            <label className="field">
+              <span className="field__label">Entró a ARQ (USD)</span>
+              <span className="input">
+                <MoneyInput value={net} onChange={setNet} />
+              </span>
+            </label>
+          )}
+          <label className="field">
             <span className="field__label">TRM</span>
             <span className="input">
               <MoneyInput
                 value={trm}
                 onChange={(v) => {
                   setTrm(v);
-                  if (!copTouched && Number(v)) setCop(String(Math.round(p.amount * Number(v))));
+                  if (!copTouched && Number(v)) setCop(String(Math.round(base * Number(v))));
                 }}
               />
             </span>
@@ -154,8 +199,17 @@ function MarkPaid({ p, onDone, onCancel }: { p: Payment; onDone: (p: Payment) =>
         </button>
       </div>
       <p className="hint">
-        Se registra como ingreso en tu Gestor financiero
-        {usd ? ' en pesos (el Gestor lleva todo en COP); la TRM es la oficial del día y puedes ajustar lo que realmente recibiste' : ''}.
+        {arq ? (
+          <>
+            La cuota queda pagada completa ({money(p.amount, 'USD')}). ARQ cobró {money(fee, 'USD')} de comisión; al Gestor va lo que entró (
+            {money(base, 'USD')}) en pesos a la TRM, con la nota «vía ARQ».
+          </>
+        ) : (
+          <>
+            Se registra como ingreso en tu Gestor financiero
+            {usd ? ' en pesos (el Gestor lleva todo en COP); la TRM es la oficial del día y puedes ajustar lo que realmente recibiste' : ''}.
+          </>
+        )}
       </p>
     </div>
   );

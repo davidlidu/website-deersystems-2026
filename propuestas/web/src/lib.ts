@@ -531,6 +531,9 @@ export interface Payment {
   invoiceNumber: string | null;
   amountCop?: number | null;
   trm?: number | null;
+  /** Medio del abono de la cuota (p. ej. «ARQ») y su nota: lo recibido y la comisión. Solo para ti. */
+  method?: string;
+  receiptNotes?: string;
   sync?: 'ok' | 'error' | null;
   syncError?: string | null;
   syncedAt?: string | null;

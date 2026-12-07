@@ -10384,3 +10384,14 @@ ul.scope-history__reason {
     grid-column: 1 / -1;
   }
 }
+
+/* Cuota pagada vía ARQ (USD con comisión) */
+.pill-stack--start {
+  align-items: flex-start;
+}
+
+.pay-via {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--cian);
+}
