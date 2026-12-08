@@ -7,7 +7,8 @@ import { HttpError, sendFile } from '../http.ts';
 
 /**
  * Evidencia de pauta de Nexo Bot: al aprobar una propuesta de Nexo Bot, la agencia puede marcar que el cliente final
- * llega por su pauta y adjuntar la factura o una captura de la cuenta publicitaria. Los archivos se guardan aquí y se
+ * consiguió al cliente con su propia pauta (anuncios que promocionan el agente
+ * con su marca) y adjuntar la captura del anuncio y del mensaje o formulario con el que llegó. Los archivos se guardan aquí y se
  * abren en {PUBLIC_URL}/evidencia-pauta/{token}.{ext}: el token largo y aleatorio es lo único que da acceso.
  * Nexo Bot recibe esos enlaces y DeerSystems los revisa allá antes de aplicar el beneficio.
  */
@@ -70,7 +71,7 @@ export async function readAds(raw: unknown): Promise<NexoAds | null> {
     if (!/^https?:\/\/[^\s]+$/i.test(link)) throw new HttpError(400, 'El enlace de la evidencia debe empezar por http:// o https://');
     evidence.push(link);
   }
-  if (!evidence.length) throw new HttpError(400, 'Adjunta la factura o una captura de la pauta, o pega un enlace.');
+  if (!evidence.length) throw new HttpError(400, 'Adjunta la captura del anuncio y de cómo llegó el cliente, o pega un enlace.');
   return { evidence, note: text(r.note, 500) || null, implementedByDeer: r.byDeer === true, status: null };
 }
 

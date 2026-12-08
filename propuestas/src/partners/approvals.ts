@@ -565,12 +565,12 @@ function page(p: Proposal, data: GeneratedData | null, options: PublicOption[], 
   const concepts = conceptsOf(data);
   // Nexo Bot: si el cliente final llega por pauta de la agencia, adjunta la evidencia (beneficio que revisa DeerSystems).
   const adsBlock = data?.meta?.aprobacion?.nexobot
-    ? `<fieldset class="opts" id="ads"><legend>¿Tu cliente llega por tu pauta?</legend>
-        <label class="opt"><input type="checkbox" id="adsOn"><span><strong>Sí, viene de una campaña nuestra</strong><small>Meta, Google, TikTok u otra. Con la evidencia aprobada: sin implementación con DeerSystems, el primer mes en vivo pagas la mitad del mayorista y hay 3 meses de permanencia.</small></span></label>
+    ? `<fieldset class="opts" id="ads"><legend>¿Este cliente llegó por tu pauta?</legend>
+        <label class="opt"><input type="checkbox" id="adsOn"><span><strong>Sí, llegó por un anuncio con el que promocionamos el agente</strong><small>Tu pauta en Meta, Google, TikTok u otra para vender el agente con tu marca. Con la evidencia aprobada: sin implementación con DeerSystems, su primer mes en vivo pagas la mitad del mayorista y hay 3 meses de permanencia.</small></span></label>
         <div id="adsBox" class="adsbox" hidden>
-          <label class="f">Factura o captura de la cuenta publicitaria con gasto de los últimos 30 días (imagen o PDF, hasta 3 archivos de 5 MB)<input type="file" id="adsFiles" accept="image/png,image/jpeg,image/webp,application/pdf" multiple></label>
-          <label class="f">O pega un enlace (Drive, Business Manager…)<input type="text" id="adsLink" maxlength="1000" placeholder="https://"></label>
-          <label class="f">Inversión mensual en pauta y plataforma (opcional)<input type="text" id="adsNote" maxlength="500" placeholder="Ej.: Meta Ads, $2.000.000 al mes"></label>
+          <label class="f">Captura del anuncio y del mensaje o formulario con el que llegó este cliente (imagen o PDF, hasta 3 archivos de 5 MB)<input type="file" id="adsFiles" accept="image/png,image/jpeg,image/webp,application/pdf" multiple></label>
+          <label class="f">O pega un enlace (biblioteca de anuncios, Drive…)<input type="text" id="adsLink" maxlength="1000" placeholder="https://"></label>
+          <label class="f">Campaña por la que llegó (opcional)<input type="text" id="adsNote" maxlength="500" placeholder="Ej.: Meta · anuncio «Agente IA para tu negocio»"></label>
           <label class="check"><input type="checkbox" id="adsDeer"><span>La implementación la hacemos con DeerSystems.</span></label>
         </div>
       </fieldset>`
@@ -745,7 +745,7 @@ ${
     var files=[].slice.call(document.getElementById('adsFiles').files||[]),link=document.getElementById('adsLink').value.trim();
     if(files.length>3)return Promise.reject(new Error('Adjunta máximo 3 archivos de evidencia.'));
     if(files.some(function(x){return x.size>5*1024*1024;}))return Promise.reject(new Error('Cada archivo de evidencia debe pesar menos de 5 MB.'));
-    if(!files.length&&!link)return Promise.reject(new Error('Adjunta la factura o una captura de la pauta, o pega un enlace.'));
+    if(!files.length&&!link)return Promise.reject(new Error('Adjunta la captura del anuncio y de cómo llegó el cliente, o pega un enlace.'));
     return Promise.all(files.map(function(x){return new Promise(function(ok,ko){var r=new FileReader();r.onload=function(){ok({name:x.name,data:String(r.result)});};r.onerror=function(){ko(new Error('No se pudo leer '+x.name));};r.readAsDataURL(x);});}))
       .then(function(list){return {files:list,link:link,note:document.getElementById('adsNote').value.trim(),byDeer:document.getElementById('adsDeer').checked};});
   }
