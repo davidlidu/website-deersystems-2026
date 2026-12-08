@@ -5,6 +5,7 @@ import type { Viewer } from './auth.ts';
 import { actor, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 import { notify } from './notify.ts';
+import { parseAds, type NexoAds } from './adEvidence.ts';
 
 /**
  * Nexo Bot (app.nxobot.com) para agencias. Una propuesta de una plantilla con «plan de Nexo Bot» va a la agencia con
@@ -45,6 +46,9 @@ export function ensureNexoColumns(): void {
   // Condiciones negociadas en la propuesta (JSON): mensualidad pactada y permanencia.
   addColumn('proposal_approvals', 'nexobot_terms', 'TEXT');
   addColumn('projects', 'nexobot_terms', 'TEXT');
+  // El cliente final llega por pauta de la agencia (JSON): evidencia y estado de la revisión en Nexo Bot.
+  addColumn('proposal_approvals', 'nexobot_ads', 'TEXT');
+  addColumn('projects', 'nexobot_ads', 'TEXT');
 }
 ensureNexoColumns();
 
@@ -84,6 +88,7 @@ function termsText(t: NexoTerms | null): string {
 
 interface NexoFields {
   nexobot_terms: string | null;
+  nexobot_ads: string | null;
   nexobot_plan: string | null;
   nexobot_end_client: string | null;
   nexobot_client_id: string | null;
@@ -150,7 +155,7 @@ export function readRequest(raw: unknown): { plan: NexobotPlan; endClient: strin
 }
 
 const approvalFields = (id: number) =>
-  sqlite.prepare('SELECT nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error, nexobot_terms FROM proposal_approvals WHERE id = ?').get(id) as unknown as
+  sqlite.prepare('SELECT nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error, nexobot_terms, nexobot_ads FROM proposal_approvals WHERE id = ?').get(id) as unknown as
     | NexoFields
     | undefined;
 const setApprovalFields = (id: number, f: Partial<NexoFields>) => {
@@ -158,7 +163,15 @@ const setApprovalFields = (id: number, f: Partial<NexoFields>) => {
 };
 
 /** Crea el cliente final en Nexo Bot (en implementación). Si falla, queda el motivo para reintentar. */
-async function createClient(ref: string, partnersClientId: number | null, plan: NexobotPlan, endClient: string, terms: NexoTerms | null) {
+/** Lo que Nexo Bot responde sobre la pauta del cliente. */
+interface NexoAdSummary {
+  status: 'pending' | 'approved' | 'rejected';
+  reviewNote: string | null;
+}
+const withStatus = (ads: NexoAds | null, s: NexoAdSummary | null | undefined): NexoAds | null =>
+  ads ? { ...ads, status: s?.status ?? ads.status ?? null, reviewNote: s?.reviewNote ?? ads.reviewNote ?? null } : null;
+
+async function createClient(ref: string, partnersClientId: number | null, plan: NexobotPlan, endClient: string, terms: NexoTerms | null, ads: NexoAds | null) {
   const agencyId = agencyOf(partnersClientId);
   if (!agencyId) {
     const name = partnersClientId ? db.getClient(partnersClientId)?.name : null;
@@ -170,18 +183,20 @@ async function createClient(ref: string, partnersClientId: number | null, plan: 
     );
   }
   if (endClient.length < 2) throw new HttpError(400, 'Falta el nombre del cliente final.');
-  return call<{ id: string; name: string; agency: string; created: boolean }>('POST', '/clients', {
+  return call<{ id: string; name: string; agency: string; created: boolean; adCampaign?: NexoAdSummary | null }>('POST', '/clients', {
     agencyId,
     name: endClient,
     plan,
     ref,
     monthlyPrice: terms?.monthlyPrice ?? null,
     commitmentMonths: terms?.commitmentMonths ?? 0,
+    // Pauta: sin implementación, primer mes a la mitad y 3 meses de permanencia, cuando DeerSystems aprueba la evidencia.
+    fromAds: ads ? { evidence: ads.evidence, note: ads.note, implementedByDeer: ads.implementedByDeer } : null,
   });
 }
 
 /** La agencia aprobó: si la propuesta activa un plan de Nexo Bot, se crea el cliente final. Nunca rompe la aprobación. */
-export async function provisionApproval(approvalId: number, request: { plan: NexobotPlan; endClient: string; terms: NexoTerms | null } | null): Promise<void> {
+export async function provisionApproval(approvalId: number, request: { plan: NexobotPlan; endClient: string; terms: NexoTerms | null } | null, newAds?: NexoAds | null): Promise<void> {
   const a = sqlite.prepare('SELECT proposal_id, client_id FROM proposal_approvals WHERE id = ?').get(approvalId) as
     | { proposal_id: number; client_id: number | null }
     | undefined;
@@ -191,19 +206,23 @@ export async function provisionApproval(approvalId: number, request: { plan: Nex
   if (!plan) return;
   const endClient = request?.endClient || current?.nexobot_end_client || '';
   const terms = request ? request.terms : readTerms(current?.nexobot_terms);
-  setApprovalFields(approvalId, { nexobot_plan: plan, nexobot_end_client: endClient, nexobot_terms: terms ? JSON.stringify(terms) : null });
+  const ads = newAds ?? parseAds(current?.nexobot_ads);
+  setApprovalFields(approvalId, { nexobot_plan: plan, nexobot_end_client: endClient, nexobot_terms: terms ? JSON.stringify(terms) : null, nexobot_ads: ads ? JSON.stringify(ads) : null });
   const proposal = getProposal(a.proposal_id);
   const title = proposal?.title || proposal?.slug || 'la propuesta';
   try {
-    const r = await createClient(`partners-aprobacion-${approvalId}`, a.client_id, plan, endClient, terms);
-    setApprovalFields(approvalId, { nexobot_client_id: r.id, nexobot_error: null });
+    const r = await createClient(`partners-aprobacion-${approvalId}`, a.client_id, plan, endClient, terms, ads);
+    const adsNow = withStatus(ads, r.adCampaign);
+    setApprovalFields(approvalId, { nexobot_client_id: r.id, nexobot_error: null, nexobot_ads: adsNow ? JSON.stringify(adsNow) : null });
     // Si el proyecto ya se creó, queda ligado también.
-    sqlite.prepare('UPDATE projects SET nexobot_client_id = ?, nexobot_error = NULL WHERE id = (SELECT project_id FROM proposal_approvals WHERE id = ?)').run(r.id, approvalId);
+    sqlite
+      .prepare('UPDATE projects SET nexobot_client_id = ?, nexobot_error = NULL, nexobot_ads = ? WHERE id = (SELECT project_id FROM proposal_approvals WHERE id = ?)')
+      .run(r.id, adsNow ? JSON.stringify(adsNow) : null, approvalId);
     notify('proposal_approved', {
       actor: null,
       projectId: null,
       title: `Nexo Bot: ${r.name} quedó creado en ${r.agency}`,
-      body: `Plan ${NEXOBOT_PLANS[plan]}${termsText(terms)}, en implementación: no se cobra hasta la salida en vivo.`,
+      body: `Plan ${NEXOBOT_PLANS[plan]}${termsText(terms)}, en implementación: no se cobra hasta la salida en vivo.${ads ? ' Viene de pauta: revisa la evidencia en Nexo Bot y, si la apruebas, no cobres la implementación de este proyecto.' : ''}`,
       path: `/propuestas/${a.proposal_id}/aprobar?aprobacion=${approvalId}`,
     });
   } catch (err) {
@@ -227,8 +246,8 @@ export function linkProject(approvalId: number, projectId: number): void {
   const p = projectFields(projectId);
   if (p?.nexobot_client_id) return;
   sqlite
-    .prepare('UPDATE projects SET nexobot_plan = ?, nexobot_end_client = ?, nexobot_client_id = ?, nexobot_error = ?, nexobot_terms = ? WHERE id = ?')
-    .run(f.nexobot_plan, f.nexobot_end_client, f.nexobot_client_id, f.nexobot_error, f.nexobot_terms, projectId);
+    .prepare('UPDATE projects SET nexobot_plan = ?, nexobot_end_client = ?, nexobot_client_id = ?, nexobot_error = ?, nexobot_terms = ?, nexobot_ads = ? WHERE id = ?')
+    .run(f.nexobot_plan, f.nexobot_end_client, f.nexobot_client_id, f.nexobot_error, f.nexobot_terms, f.nexobot_ads, projectId);
 }
 
 /** Para la pantalla de la aprobación. */
@@ -242,13 +261,14 @@ export function approvalView(approvalId: number) {
     clientId: f.nexobot_client_id,
     error: f.nexobot_error,
     terms: readTerms(f.nexobot_terms),
+    ads: parseAds(f.nexobot_ads),
   };
 }
 
 // ───────── Proyecto: salida en vivo ─────────
 
 const projectFields = (id: number) =>
-  sqlite.prepare('SELECT client_id, nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error, nexobot_live_at, nexobot_terms FROM projects WHERE id = ?').get(id) as unknown as
+  sqlite.prepare('SELECT client_id, nexobot_plan, nexobot_end_client, nexobot_client_id, nexobot_error, nexobot_live_at, nexobot_terms, nexobot_ads FROM projects WHERE id = ?').get(id) as unknown as
     | (NexoFields & { client_id: number; nexobot_live_at: string | null })
     | undefined;
 
@@ -263,6 +283,7 @@ export function projectView(id: number) {
     error: f.nexobot_error,
     liveAt: f.nexobot_live_at,
     terms: readTerms(f.nexobot_terms),
+    ads: parseAds(f.nexobot_ads),
     url: f.nexobot_client_id ? BASE : null,
   };
 }
@@ -271,12 +292,24 @@ async function createForProject(projectId: number): Promise<void> {
   const f = projectFields(projectId);
   if (!f?.nexobot_plan || f.nexobot_client_id) return;
   try {
-    const r = await createClient(`partners-proyecto-${projectId}`, f.client_id, f.nexobot_plan as NexobotPlan, f.nexobot_end_client ?? '', readTerms(f.nexobot_terms));
-    sqlite.prepare('UPDATE projects SET nexobot_client_id = ?, nexobot_error = NULL WHERE id = ?').run(r.id, projectId);
+    const ads = parseAds(f.nexobot_ads);
+    const r = await createClient(`partners-proyecto-${projectId}`, f.client_id, f.nexobot_plan as NexobotPlan, f.nexobot_end_client ?? '', readTerms(f.nexobot_terms), ads);
+    const adsNow = withStatus(ads, r.adCampaign);
+    sqlite.prepare('UPDATE projects SET nexobot_client_id = ?, nexobot_error = NULL, nexobot_ads = ? WHERE id = ?').run(r.id, adsNow ? JSON.stringify(adsNow) : null, projectId);
   } catch (err) {
     sqlite.prepare('UPDATE projects SET nexobot_error = ? WHERE id = ?').run((err as Error).message, projectId);
     throw err;
   }
+}
+
+/** Trae de Nexo Bot el estado de la revisión de la pauta (en revisión, aprobada o rechazada). */
+export async function refreshAds(projectId: number): Promise<void> {
+  const f = projectFields(projectId);
+  const ads = parseAds(f?.nexobot_ads);
+  if (!f?.nexobot_client_id || !ads) return;
+  const r = await call<{ adCampaign: NexoAdSummary | null }>('GET', `/clients/${encodeURIComponent(f.nexobot_client_id)}/ads`);
+  const next = withStatus(ads, r.adCampaign);
+  sqlite.prepare('UPDATE projects SET nexobot_ads = ? WHERE id = ?').run(next ? JSON.stringify(next) : null, projectId);
 }
 
 /** Salida en vivo: Nexo Bot empieza a cobrarle el cliente a la agencia. */
@@ -288,6 +321,7 @@ export async function goLive(projectId: number, by: { kind: string; name: string
   const id = projectFields(projectId)!.nexobot_client_id!;
   const r = await call<{ liveAt: string }>('POST', `/clients/${encodeURIComponent(id)}/live`);
   sqlite.prepare('UPDATE projects SET nexobot_live_at = ?, nexobot_error = NULL WHERE id = ?').run(r.liveAt, projectId);
+  await refreshAds(projectId).catch(() => undefined);
   db.logActivity({ projectId, actorKind: by.kind, actorName: by.name, type: 'nexobot_live', data: { endClient: f.nexobot_end_client, plan: f.nexobot_plan } });
   notify('proposal_approved', {
     actor: null,
@@ -358,6 +392,13 @@ export async function handleNexobot(route: string, id: number, req: IncomingMess
     case 'POST projects/:id/nexobot': {
       requireOwner(v);
       await createForProject(id);
+      return json(res, 200, projectView(id)), true;
+    }
+
+    // Estado de la revisión de la pauta en Nexo Bot.
+    case 'POST projects/:id/nexobot/ads': {
+      requireOwner(v);
+      await refreshAds(id);
       return json(res, 200, projectView(id)), true;
     }
 

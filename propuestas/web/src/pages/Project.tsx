@@ -15,6 +15,7 @@ import {
   type Task,
   type TaskStatus,
   type TeamMember,
+  nexoAdsText,
   nexoTermsText,
 } from '../lib';
 import { ErrorBox, Link, Loading, Markdown, PageHead, ProgressBar, useAction, useToast } from '../ui';
@@ -738,6 +739,11 @@ function NexoBotBanner({ projectId, nexo, onChanged }: { projectId: number; nexo
       toast(`${nexo.endClient || 'El cliente'} está en vivo: ya entra al cobro mensual de la agencia.`);
       onChanged();
     });
+  const refreshAds = () =>
+    run(async () => {
+      await api('POST', `projects/${projectId}/nexobot/ads`);
+      onChanged();
+    });
   const create = () =>
     run(async () => {
       await api('POST', `projects/${projectId}/nexobot`);
@@ -755,7 +761,23 @@ function NexoBotBanner({ projectId, nexo, onChanged }: { projectId: number; nexo
             ? 'en implementación: aún no se cobra. Al completar la tarea de salida en vivo (o con el botón) empieza la mensualidad.'
             : 'todavía no está creado en la cuenta de la agencia.'}
         {nexo.error && <> {nexo.error}</>}
+        {nexo.ads && (
+          <>
+            {' '}
+            <strong>{nexoAdsText(nexo.ads)}.</strong>{' '}
+            {nexo.ads.evidence.map((u, i) => (
+              <a key={u} href={u} target="_blank" rel="noreferrer noopener">
+                Evidencia {i + 1}{' '}
+              </a>
+            ))}
+          </>
+        )}
       </span>{' '}
+      {nexo.ads && nexo.clientId && nexo.ads.status !== 'approved' && (
+        <button type="button" className="btn btn--outline btn--xs" disabled={busy} onClick={refreshAds}>
+          Ver estado de la pauta
+        </button>
+      )}
       {!nexo.liveAt && !nexo.clientId && (
         <button type="button" className="btn btn--outline btn--xs" disabled={busy} onClick={create}>
           Crear en Nexo Bot

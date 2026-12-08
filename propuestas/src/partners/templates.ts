@@ -350,6 +350,7 @@ const SEEDS: { key: string; name: string; category: Category; data: TemplateData
       terms: [
         'La implementación se paga al aprobar: con ese pago arranca la configuración.',
         'La mensualidad empieza en la salida en vivo y va en la cuenta de cobro mensual de la agencia, junto con sus demás clientes de Nexo Bot.',
+        'Cliente de pauta: si llega por una campaña de la agencia y se adjunta la evidencia al aprobar (factura o captura de la cuenta publicitaria con gasto reciente), al aprobarla DeerSystems no cobra la implementación y el primer mes en vivo se paga a la mitad del valor mensual. Permanencia mínima de 3 meses; si el cliente se retira antes, se cobra lo exonerado.',
         'El número de WhatsApp y la cuenta de Meta son del cliente final; el consumo de Meta lo paga él directamente.',
         'La agencia da el soporte de primer nivel a su cliente; DeerSystems, el soporte técnico.',
         'Los tiempos corren desde que la agencia entrega la información del negocio y los accesos completos.',

@@ -412,6 +412,8 @@ export interface ProjectDetail extends ProjectSummary {
     url: string | null;
     /** Lo negociado en la propuesta: mensualidad pactada y permanencia. */
     terms: NexoTerms | null;
+    /** Viene de pauta de la agencia (evidencia y estado de la revisión). */
+    ads: NexoAds | null;
   } | null;
   phases: { id: number; name: string }[];
   tasks: Task[];
@@ -752,6 +754,20 @@ export function accountSummary(s: Statement) {
 export interface NexoTerms {
   monthlyPrice: number | null;
   commitmentMonths: number;
+}
+/** El cliente final llega por pauta de la agencia: evidencia y estado de la revisión en Nexo Bot. */
+export interface NexoAds {
+  evidence: string[];
+  note: string | null;
+  implementedByDeer: boolean;
+  status?: 'pending' | 'approved' | 'rejected' | null;
+  reviewNote?: string | null;
+}
+const AD_STATUS: Record<string, string> = { pending: 'evidencia en revisión en Nexo Bot', approved: 'pauta aprobada: sin implementación y primer mes a la mitad', rejected: 'evidencia rechazada' };
+/** «Viene de pauta · evidencia en revisión en Nexo Bot». */
+export function nexoAdsText(a: NexoAds | null | undefined): string {
+  if (!a) return '';
+  return `Viene de pauta · ${AD_STATUS[a.status ?? 'pending'] ?? 'evidencia enviada'}${a.status === 'rejected' && a.reviewNote ? ` (${a.reviewNote})` : ''}`;
 }
 /** « · $350.000/mes pactado · permanencia de 6 meses (hasta el 16 may 2027)». */
 export function nexoTermsText(t: NexoTerms | null | undefined, liveAt?: string | null): string {

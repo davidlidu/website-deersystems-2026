@@ -15,6 +15,7 @@ import { startInboxScanner } from './partners/inbox.ts';
 import { startFormFilesToDrive } from './partners/forms.ts';
 import { flushAll } from './partners/notify.ts';
 import { approveScript, handleApprovalPage } from './partners/approvals.ts';
+import { handleAdEvidence } from './partners/adEvidence.ts';
 import { handleAnnex } from './partners/proposalMail.ts';
 import { handlePartners } from './partners/routes.ts';
 // Después de routes: nexobot.ts agrega columnas a tablas que crean los módulos de propuestas y cobros.
@@ -229,6 +230,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (path === '/admin' || path.startsWith('/admin/')) return handleAdminPage(req, res, url);
   // Documentos de soporte de las propuestas publicados como enlace.
   if (await handleAnnex(req, res, url)) return;
+  // Evidencia de pauta de Nexo Bot (enlace con token aleatorio).
+  if (await handleAdEvidence(req, res, url)) return;
   return handleProposal(req, res, url);
 }
 
