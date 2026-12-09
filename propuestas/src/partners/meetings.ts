@@ -306,14 +306,16 @@ export function meetingOfTask(taskId: number): { id: number; title: string; star
  * Cancela una reunión que aún no ocurre: borra el evento de Calendar (Google avisa a los invitados), la reunión y su
  * tarea del cronograma. Lo usan el botón «Cancelar» y el ajuste del plan con IA («quita las reuniones con el cliente»).
  */
-export async function cancelMeeting(meetingId: number, v: Viewer): Promise<void> {
+export async function cancelMeeting(meetingId: number, v: Viewer, opts: { keepTask?: boolean; reason?: string } = {}): Promise<void> {
   const m = get(meetingId);
   if (!m || m.status !== 'programada') return;
   if (m.event_id) await google.cancelCalendarEvent(m.event_id);
-  remove(m);
+  // Proyecto en espera: la reunión sale del calendario, pero su tarea queda en el cronograma para reagendarla al retomarlo.
+  if (opts.keepTask) sqlite.prepare('DELETE FROM meetings WHERE id = ?').run(m.id);
+  else remove(m);
   if (m.project_id) {
     const a = actor(v);
-    db.logActivity({ projectId: m.project_id, actorKind: a.kind, actorName: a.name, type: 'meeting_cancelled', data: { title: m.title } });
+    db.logActivity({ projectId: m.project_id, actorKind: a.kind, actorName: a.name, type: 'meeting_cancelled', data: { title: m.title, ...(opts.reason ? { reason: opts.reason } : {}) } });
   }
 }
 
@@ -335,11 +337,11 @@ export interface CancelledMeetings {
  * Al finalizar un proyecto: cancela sus reuniones futuras. Borra el evento de Calendar (Google avisa a los invitados),
  * la reunión y su tarea del cronograma. Si una falla, sigue con las demás.
  */
-export async function cancelUpcomingMeetings(projectId: number, v: Viewer): Promise<CancelledMeetings> {
+export async function cancelUpcomingMeetings(projectId: number, v: Viewer, opts: { keepTasks?: boolean; reason?: string } = {}): Promise<CancelledMeetings> {
   const out: CancelledMeetings = { cancelled: [], failed: [] };
   for (const m of upcomingMeetings(projectId)) {
     try {
-      await cancelMeeting(m.id, v);
+      await cancelMeeting(m.id, v, { keepTask: opts.keepTasks, reason: opts.reason });
       out.cancelled.push({ title: m.title, startAt: m.startAt });
     } catch (err) {
       out.failed.push({ title: m.title, startAt: m.startAt, error: (err as Error).message });
@@ -925,10 +927,35 @@ async function lookupTranscript(m: Row, manual = false): Promise<'ready' | 'pend
   return t.state;
 }
 
+/**
+ * Una sola vez (al desplegar el cambio): los proyectos que ya estaban finalizados pierden sus reuniones futuras, igual
+ * que si los finalizaras hoy. Si alguna no se puede cancelar (Google sin permiso, p. ej.), lo reintenta en la próxima
+ * vuelta, hasta 5 veces.
+ */
+const SWEEP_KEY = 'meetings_sweep_finalized';
+export async function sweepFinishedProjects(): Promise<void> {
+  const state = db.getSetting<{ done?: boolean; attempts?: number }>(SWEEP_KEY) ?? {};
+  if (state.done || (state.attempts ?? 0) >= 5) return;
+  const system: Viewer = { kind: 'owner', email: '', name: 'DeerSystems' };
+  const failed: string[] = [];
+  let cancelled = 0;
+  for (const p of db.listProjects().filter((x) => x.status === 'finalizado')) {
+    const r = await cancelUpcomingMeetings(p.id, system, { reason: 'proyecto finalizado' });
+    cancelled += r.cancelled.length;
+    failed.push(...r.failed.map((f) => `${p.name}: «${f.title}» (${f.error})`));
+  }
+  db.setSetting(SWEEP_KEY, { done: !failed.length, attempts: (state.attempts ?? 0) + 1, at: now(), cancelled, failed });
+  if (cancelled || failed.length) console.log(`Proyectos finalizados: ${cancelled} reuniones futuras canceladas${failed.length ? `; sin cancelar: ${failed.join('; ')}` : ''}.`);
+}
+
 /** Cada 10 minutos, si Google está conectado. */
 export function startScheduler(): void {
   const tick = () => {
-    if (google.connectionStatus().connected) sync().catch((err) => console.error('Sincronización de reuniones:', err));
+    if (!google.connectionStatus().connected) return;
+    sync()
+      .catch((err) => console.error('Sincronización de reuniones:', err))
+      .then(() => sweepFinishedProjects())
+      .catch((err) => console.error('Barrido de reuniones de proyectos finalizados:', err));
   };
   setTimeout(tick, 30_000).unref();
   setInterval(tick, 10 * 60_000).unref();

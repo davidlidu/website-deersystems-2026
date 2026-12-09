@@ -154,6 +154,8 @@ export function taskView(t: db.Task, v: Viewer, team: Map<number, string>, comme
     completedAt: t.completed_at,
     source: t.source,
     isMeeting: t.kind === 'reunion',
+    // Proyecto en espera: el cronograma no corre, nada sale atrasado.
+    onHold: db.getProject(t.project_id)?.status === 'pausado',
     comments: comments?.get(t.id) ?? 0,
     files: files?.get(t.id) ?? 0,
     // El cliente solo mueve las tareas de su lado, y nunca las que ya están completadas.

@@ -75,6 +75,8 @@ export interface Project {
   trm_date: string | null;
   /** Equipo del proyecto en JSON (ProjectPerson[]): quién hace qué y con qué habilidades. */
   people: string;
+  /** En espera desde (AAAA-MM-DD); null si no está en espera. */
+  paused_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -495,7 +497,7 @@ export function createProject(p: {
 
 export function updateProject(
   id: number,
-  fields: Partial<Pick<Project, 'name' | 'scope' | 'pricing' | 'approved_option' | 'approval_notes' | 'status' | 'start_date' | 'end_date' | 'revision_rounds' | 'trm' | 'trm_date' | 'people'>>,
+  fields: Partial<Pick<Project, 'name' | 'scope' | 'pricing' | 'approved_option' | 'approval_notes' | 'status' | 'start_date' | 'end_date' | 'revision_rounds' | 'trm' | 'trm_date' | 'people' | 'paused_at'>>,
 ): void {
   for (const [col, value] of Object.entries(fields)) {
     if (value !== undefined) db.prepare(`UPDATE projects SET ${col} = ?, updated_at = ? WHERE id = ?`).run(value, now(), id);
@@ -920,6 +922,8 @@ addColumn('clients', 'sb_id', 'TEXT');
 addColumn('clients', 'extra_emails', "TEXT NOT NULL DEFAULT '[]'");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS clients_sb_id ON clients(sb_id) WHERE sb_id IS NOT NULL");
 addColumn('projects', 'drive_folder_id', 'TEXT');
+// En espera (stand-by): desde qué día. Al retomarlo, lo pendiente del cronograma se corre lo que duró la espera.
+addColumn('projects', 'paused_at', 'TEXT');
 
 // Varias personas por cliente (p. ej. los ejecutivos de una agencia), cada una con todos sus proyectos o solo algunos.
 addColumn('accounts', 'all_projects', 'INTEGER NOT NULL DEFAULT 1');

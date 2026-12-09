@@ -10593,3 +10593,28 @@ ul.scope-history__reason {
     grid-column: 2;
   }
 }
+
+/* Proyecto en espera (stand-by) */
+.onhold-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border: 1px solid rgba(240, 180, 60, 0.55);
+  border-radius: var(--r-sm);
+  background: rgba(240, 180, 60, 0.08);
+}
+
+.resume-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.resume-choice .closing-to__item small {
+  white-space: normal;
+}

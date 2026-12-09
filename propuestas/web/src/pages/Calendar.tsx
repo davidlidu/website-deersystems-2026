@@ -286,7 +286,7 @@ export function CalendarPage({ me }: { me: Me }) {
           <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> Ocultar completadas
         </label>
         <label className="check check--chip">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Incluir finalizados
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Incluir finalizados y en espera
         </label>
       </div>
 

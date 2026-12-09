@@ -172,7 +172,7 @@ export const STATUSES = Object.keys(STATUS) as TaskStatus[];
 /** Lo que puede elegir el cliente en sus tareas. */
 export const CLIENT_STATUSES: TaskStatus[] = ['pendiente', 'en_progreso', 'en_revision'];
 
-export const PROJECT_STATUS = { activo: 'Activo', pausado: 'Pausado', finalizado: 'Finalizado' } as const;
+export const PROJECT_STATUS = { activo: 'Activo', pausado: 'En espera', finalizado: 'Finalizado' } as const;
 export type ProjectStatus = keyof typeof PROJECT_STATUS;
 
 export interface Progress {
@@ -188,6 +188,8 @@ export interface ProjectSummary {
   name: string;
   approvedOption: string;
   status: ProjectStatus;
+  /** En espera desde (AAAA-MM-DD). */
+  pausedAt?: string | null;
   startDate: string | null;
   endDate: string | null;
   approvedAt: string;
@@ -216,6 +218,8 @@ export interface Task {
   source: 'propuesta' | 'manual' | 'reunion';
   /** Reunión con el cliente: se marca con la franja naranja. */
   isMeeting: boolean;
+  /** El proyecto está en espera: el cronograma no corre y nada sale atrasado. */
+  onHold?: boolean;
   comments: number;
   files: number;
   canChangeStatus: boolean;
@@ -469,7 +473,8 @@ export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'A
 /** Días desde una fecha AAAA-MM-DD hasta hoy (Bogotá). */
 export const daysLate = (iso: string) => Math.max(0, Math.round((Date.parse(`${today()}T12:00:00`) - Date.parse(`${iso}T12:00:00`)) / 86_400_000));
 
-export const isOverdue = (t: Pick<Task, 'dueDate' | 'status'>) => !!t.dueDate && t.status !== 'completada' && t.dueDate < today();
+/** Atrasada: con fecha vencida y sin completar. Las de un proyecto en espera no cuentan (el cronograma no corre). */
+export const isOverdue = (t: Pick<Task, 'dueDate' | 'status'> & { onHold?: boolean }) => !!t.dueDate && t.status !== 'completada' && !t.onHold && t.dueDate < today();
 
 // ───────── Fechas de calendario ("YYYY-MM-DD", sin zona horaria) ─────────
 

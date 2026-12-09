@@ -29,6 +29,7 @@ import { TaskDrawer, type TaskDefaults } from './project/TaskDrawer';
 import { PaymentsPanel } from './project/Payments';
 import { PlanAdjustButton } from './project/PlanAdjust';
 import { ProjectClosing } from './project/Closing';
+import { OnHoldBanner, ResumeDialog } from './project/OnHold';
 import type { InternalNote } from './project/ganttPdf';
 import { DeliveriesButton } from './project/Review';
 import { ReportsPanel } from './project/Reports';
@@ -165,6 +166,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeAiOpen, setScopeAiOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [scopeVersion, setScopeVersion] = useState(0);
   const staff = me.role !== 'client';
   const team = useApi<TeamMember[]>(staff ? 'team' : null);
@@ -313,9 +315,14 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
   };
 
   const setProjectStatus = (status: ProjectStatus) => {
-    // Al finalizarlo se cancelan las reuniones que faltan: avisar antes, porque a los invitados les llega la cancelación.
-    const upcoming = status === 'finalizado' ? (p.upcomingMeetings ?? []) : [];
-    if (upcoming.length && !confirm(`¿Finalizar el proyecto? ${upcomingMeetingsWarning(upcoming)}`)) return;
+    // Retomar un proyecto en espera: se eligen la fecha de arranque y si se corre el cronograma.
+    if (p.status === 'pausado' && status === 'activo') return setResuming(true);
+    // Al finalizarlo o ponerlo en espera se cancelan las reuniones que faltan: avisar antes, porque a los invitados les llega la cancelación.
+    const upcoming = status === 'finalizado' || status === 'pausado' ? (p.upcomingMeetings ?? []) : [];
+    if (status === 'pausado') {
+      const meetings = upcoming.length ? ` ${upcomingMeetingsWarning(upcoming)} Quedan en el cronograma como tareas, para reagendarlas al retomarlo.` : '';
+      if (!confirm(`¿Poner el proyecto en espera? El cronograma se congela (nada sale atrasado) y, al retomarlo, lo pendiente se corre lo que haya durado la espera.${meetings}`)) return;
+    } else if (upcoming.length && !confirm(`¿Finalizar el proyecto? ${upcomingMeetingsWarning(upcoming)}`)) return;
     return run(async () => {
       const r = await api<ProjectDetail>('PATCH', `projects/${p.id}`, { status });
       setData(r);
@@ -400,6 +407,10 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
             )}
           </div>
         </div>
+        <OnHoldBanner project={p} staff={staff} onResume={() => setResuming(true)} />
+        {resuming && (
+          <ResumeDialog project={p} onClose={() => setResuming(false)} onResumed={setData} onPlanChanged={reload} />
+        )}
         {me.role === 'owner' && <ProjectClosing projectId={p.id} clientId={p.clientId} percent={p.progress.percent} onChanged={reload} />}
         {me.role === 'owner' && p.nexobot && <NexoBotBanner projectId={p.id} nexo={p.nexobot} onChanged={reload} />}
         {me.role === 'client' && toReview.length > 0 && (
