@@ -762,12 +762,15 @@ export interface NexoAds {
   implementedByDeer: boolean;
   status?: 'pending' | 'approved' | 'rejected' | null;
   reviewNote?: string | null;
+  waivedAt?: string | null;
+  waiveBlocked?: boolean;
 }
 const AD_STATUS: Record<string, string> = { pending: 'evidencia en revisión en Nexo Bot', approved: 'pauta aprobada: sin implementación y primer mes a la mitad', rejected: 'evidencia rechazada' };
 /** «Viene de pauta · evidencia en revisión en Nexo Bot». */
 export function nexoAdsText(a: NexoAds | null | undefined): string {
   if (!a) return '';
-  return `Viene de pauta · ${AD_STATUS[a.status ?? 'pending'] ?? 'evidencia enviada'}${a.status === 'rejected' && a.reviewNote ? ` (${a.reviewNote})` : ''}`;
+  const waived = a.status === 'approved' && a.waivedAt ? (a.waiveBlocked ? ' · revisa la implementación ya pagada o facturada' : ' · implementación anulada') : '';
+  return `Viene de pauta · ${AD_STATUS[a.status ?? 'pending'] ?? 'evidencia enviada'}${a.status === 'rejected' && a.reviewNote ? ` (${a.reviewNote})` : ''}${waived}`;
 }
 /** « · $350.000/mes pactado · permanencia de 6 meses (hasta el 16 may 2027)». */
 export function nexoTermsText(t: NexoTerms | null | undefined, liveAt?: string | null): string {

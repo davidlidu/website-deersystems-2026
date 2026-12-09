@@ -6,6 +6,7 @@ import { actor, requireOwner, str } from './common.ts';
 import * as db from './db.ts';
 import { notify } from './notify.ts';
 import { parseAds, type NexoAds } from './adEvidence.ts';
+import { waiveImplementation } from './adWaiver.ts';
 
 /**
  * Nexo Bot (app.nxobot.com) para agencias. Una propuesta de una plantilla con «plan de Nexo Bot» va a la agencia con
@@ -222,7 +223,7 @@ export async function provisionApproval(approvalId: number, request: { plan: Nex
       actor: null,
       projectId: null,
       title: `Nexo Bot: ${r.name} quedó creado en ${r.agency}`,
-      body: `Plan ${NEXOBOT_PLANS[plan]}${termsText(terms)}, en implementación: no se cobra hasta la salida en vivo.${ads ? ' Viene de pauta: revisa la evidencia en Nexo Bot y, si la apruebas, no cobres la implementación de este proyecto.' : ''}`,
+      body: `Plan ${NEXOBOT_PLANS[plan]}${termsText(terms)}, en implementación: no se cobra hasta la salida en vivo.${ads ? ' Viene de pauta: revisa la evidencia en Nexo Bot; si la apruebas, Partners anula sola la implementación pendiente del proyecto.' : ''}`,
       path: `/propuestas/${a.proposal_id}/aprobar?aprobacion=${approvalId}`,
     });
   } catch (err) {
@@ -248,6 +249,8 @@ export function linkProject(approvalId: number, projectId: number): void {
   sqlite
     .prepare('UPDATE projects SET nexobot_plan = ?, nexobot_end_client = ?, nexobot_client_id = ?, nexobot_error = ?, nexobot_terms = ?, nexobot_ads = ? WHERE id = ?')
     .run(f.nexobot_plan, f.nexobot_end_client, f.nexobot_client_id, f.nexobot_error, f.nexobot_terms, f.nexobot_ads, projectId);
+  // La pauta pudo aprobarse antes de crear el proyecto: sus cuotas ya existen, así que se anula aquí.
+  void waiveImplementation(projectId).catch((err) => console.warn('Pauta de Nexo Bot:', (err as Error).message));
 }
 
 /** Para la pantalla de la aprobación. */
@@ -310,6 +313,26 @@ export async function refreshAds(projectId: number): Promise<void> {
   const r = await call<{ adCampaign: NexoAdSummary | null }>('GET', `/clients/${encodeURIComponent(f.nexobot_client_id)}/ads`);
   const next = withStatus(ads, r.adCampaign);
   sqlite.prepare('UPDATE projects SET nexobot_ads = ? WHERE id = ?').run(next ? JSON.stringify(next) : null, projectId);
+  await waiveImplementation(projectId);
+}
+
+/** Proyectos con la pauta en revisión (o aprobada y sin aplicar): se consulta Nexo Bot hasta que se resuelva. */
+async function watchAds(): Promise<void> {
+  const rows = sqlite
+    .prepare(
+      `SELECT id FROM projects WHERE nexobot_client_id IS NOT NULL AND nexobot_ads IS NOT NULL
+         AND (COALESCE(json_extract(nexobot_ads, '$.status'), 'pending') = 'pending'
+              OR (json_extract(nexobot_ads, '$.status') = 'approved' AND json_extract(nexobot_ads, '$.waivedAt') IS NULL))`,
+    )
+    .all() as { id: number }[];
+  for (const { id } of rows) await refreshAds(id).catch((err) => console.warn('Pauta de Nexo Bot:', (err as Error).message));
+}
+
+/** Cada 10 minutos: cuando DeerSystems aprueba la pauta en Nexo Bot, Partners anula la implementación sin esperar a nadie. */
+export function startAdsWatch(): void {
+  if (!KEY) return;
+  setTimeout(() => void watchAds(), 60_000).unref();
+  setInterval(() => void watchAds(), 10 * 60_000).unref();
 }
 
 /** Salida en vivo: Nexo Bot empieza a cobrarle el cliente a la agencia. */
