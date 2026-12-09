@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, docDate, formatDateTime, formatMoney, navigate, useApi, type InvoiceDetail, type Me } from '../../lib';
+import { api, docDate, formatDateTime, formatMoney, navigate, useApi, type InvoiceDetail, type InvoiceSend, type Me } from '../../lib';
 import { ErrorBox, Link, Loading, useAction, useToast } from '../../ui';
 import { InvoiceStatus } from './InvoiceStatus';
 import { InvoiceDocument } from './InvoiceDocument';
@@ -310,7 +310,11 @@ export function InvoiceViewPage({ me, id }: { me: Me; id: number }) {
       <div className="cc-toolbar">
         <div className="cc-toolbar__state">
           <InvoiceStatus i={inv} />
-          {owner && inv.sentAt && <span className="hint">Enviada el {formatDateTime(inv.sentAt)}</span>}
+          {owner && inv.sentAt && (
+            <span className="hint">
+              {(inv.sends?.length ?? 0) > 1 ? `Enviada ${inv.sends!.length} veces · la última el` : 'Enviada el'} {formatDateTime(inv.sentAt)}
+            </span>
+          )}
           {owner && inv.imported && <span className="hint">Importada de SmartBilling</span>}
           {inv.projectName && (
             <span className="hint">
@@ -431,6 +435,43 @@ export function InvoiceViewPage({ me, id }: { me: Me; id: number }) {
           </div>
         </section>
       )}
+
+      {owner && inv.sends && <SendHistory sends={inv.sends} />}
     </>
+  );
+}
+
+/** Al final de la cuenta de cobro: cuántas veces se envió, cuándo y a quién (para llevar el control de los cobros). */
+function SendHistory({ sends }: { sends: InvoiceSend[] }) {
+  return (
+    <section className="section">
+      <div className="section__head">
+        <h2>Historial de envíos</h2>
+        <span className="mono">{sends.length === 0 ? 'Sin enviar' : sends.length === 1 ? 'Enviada 1 vez' : `Enviada ${sends.length} veces`}</span>
+      </div>
+      {sends.length === 0 ? (
+        <p className="hint">Aún no se ha enviado al cliente. Cada vez que la envíes desde aquí queda registrado: cuándo y a quién.</p>
+      ) : (
+        <ol className="table card send-log">
+          {sends.map((s, i) => (
+            <li key={`${s.at}-${i}`} className="table__row send-log__row">
+              <span className="send-log__n mono">#{sends.length - i}</span>
+              <span>
+                <time>{formatDateTime(s.at)}</time>
+                {s.scheduled && <span className="tag">Programado</span>}
+              </span>
+              <span className="send-log__to">
+                {s.to.length ? (
+                  s.to.join(', ')
+                ) : (
+                  <span className="hint">Sin destinatarios guardados (enviada antes de existir este historial).</span>
+                )}
+                {s.files.length > 0 && <small>Con: {s.files.join(', ')}</small>}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }

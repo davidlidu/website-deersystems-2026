@@ -712,6 +712,16 @@ export interface InvoiceDetail extends InvoiceSummary {
   client: BillingClient;
   receipts: Receipt[];
   profile: BillingProfile;
+  /** Solo para DeerSystems: cada correo con la cuenta de cobro, del más reciente al más antiguo. */
+  sends?: InvoiceSend[];
+}
+
+export interface InvoiceSend {
+  at: string;
+  /** Vacío: envío anterior al historial (no quedaron guardados los destinatarios). */
+  to: string[];
+  files: string[];
+  scheduled: boolean;
 }
 
 export interface Statement {

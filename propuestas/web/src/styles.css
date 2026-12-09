@@ -10547,3 +10547,49 @@ ul.scope-history__reason {
 .closing-annexes .closing-to__item small {
   white-space: normal;
 }
+
+/* Cuenta de cobro: historial de envíos */
+.send-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.send-log__row {
+  display: grid;
+  grid-template-columns: 48px 290px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.send-log__n {
+  color: var(--mute);
+}
+
+.send-log__row .tag {
+  margin-left: 8px;
+}
+
+.send-log__to {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.send-log__to small {
+  color: var(--mute);
+}
+
+.send-log__to .hint {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .send-log__row {
+    grid-template-columns: 40px 1fr;
+  }
+
+  .send-log__to {
+    grid-column: 2;
+  }
+}
