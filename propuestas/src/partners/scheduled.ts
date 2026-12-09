@@ -65,7 +65,7 @@ interface Hooks<M> {
   /** Justo antes de enviar: si devuelve un texto, no se envía y queda en error con ese motivo. */
   check?: (refId: number, meta: M) => string | null;
   /** Después de enviarlo: marcar lo enviado (fecha, destinatarios). */
-  sent?: (refId: number, meta: M, to: string) => void;
+  sent?: (refId: number, meta: M, to: string, scheduledId: number) => void;
 }
 const hooks = new Map<ScheduledKind, Hooks<never>>();
 export function onScheduled<M>(kind: ScheduledKind, h: Hooks<M>): void {
@@ -149,7 +149,7 @@ async function deliver(r: Row): Promise<void> {
     .prepare("UPDATE scheduled_mails SET status = 'enviado', sent_at = ?, error = NULL, mail = json_remove(mail, '$.attachments', '$.html') WHERE id = ?")
     .run(now(), r.id);
   try {
-    h?.sent?.(r.ref_id, meta, stored.to);
+    h?.sent?.(r.ref_id, meta, stored.to, r.id);
   } catch (err) {
     console.error('Correo programado enviado, pero no se pudo marcar:', err);
   }

@@ -530,13 +530,63 @@ export function payUrl(r: InvoiceRow): string | null {
   return row.online_link_url && db.getSetting<{ enabled?: boolean }>('online_payments')?.enabled && r.status !== 'anulada' ? row.online_link_url : null;
 }
 
+// ── Historial de envíos: cada correo que salió con la cuenta de cobro (cuándo y a quién).
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS invoice_sends (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    sent_at TEXT NOT NULL,
+    to_emails TEXT NOT NULL DEFAULT '',
+    files TEXT NOT NULL DEFAULT '[]',
+    scheduled INTEGER NOT NULL DEFAULT 0,
+    scheduled_id INTEGER UNIQUE
+  );
+  CREATE INDEX IF NOT EXISTS invoice_sends_invoice ON invoice_sends(invoice_id, sent_at);
+`);
+// Lo anterior al historial: los programados que salieron (con sus destinatarios) y, si no hay nada, la última fecha de envío.
+sqlite.exec(`
+  INSERT OR IGNORE INTO invoice_sends (invoice_id, sent_at, to_emails, scheduled, scheduled_id)
+    SELECT ref_id, sent_at, COALESCE(json_extract(mail, '$.to'), ''), 1, id FROM scheduled_mails
+    WHERE kind = 'invoice' AND status = 'enviado' AND sent_at IS NOT NULL AND ref_id IN (SELECT id FROM invoices);
+  INSERT INTO invoice_sends (invoice_id, sent_at)
+    SELECT id, sent_at FROM invoices i
+    WHERE sent_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM invoice_sends s WHERE s.invoice_id = i.id AND abs(julianday(s.sent_at) - julianday(i.sent_at)) < 0.01);
+`);
+
+function recordSend(invoiceId: number, to: string, opts: { files?: string[]; scheduledId?: number } = {}): void {
+  const at = now();
+  sqlite
+    .prepare('INSERT INTO invoice_sends (invoice_id, sent_at, to_emails, files, scheduled, scheduled_id) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(invoiceId, at, to, JSON.stringify(opts.files ?? []), opts.scheduledId ? 1 : 0, opts.scheduledId ?? null);
+  sqlite.prepare('UPDATE invoices SET sent_at = ? WHERE id = ?').run(at, invoiceId);
+}
+
+/** Envíos de la cuenta de cobro, del más reciente al más antiguo. `to` vacío: envío anterior al historial (sin destinatarios guardados). */
+function invoiceSends(invoiceId: number) {
+  const rows = sqlite.prepare('SELECT * FROM invoice_sends WHERE invoice_id = ? ORDER BY sent_at DESC, id DESC').all(invoiceId) as unknown as {
+    sent_at: string;
+    to_emails: string;
+    files: string;
+    scheduled: number;
+  }[];
+  return rows.map((r) => ({
+    at: r.sent_at,
+    to: r.to_emails ? r.to_emails.split(/\s*,\s*/).filter(Boolean) : [],
+    files: JSON.parse(r.files) as string[],
+    scheduled: !!r.scheduled,
+  }));
+}
+
 // Cuenta de cobro programada: no sale si la anulaste o la borraste; al salir queda como enviada.
-onScheduled('invoice', {
+onScheduled<{ files?: string[] }>('invoice', {
   check: (id) => {
     const r = getInvoice(id);
     return !r ? 'La cuenta de cobro ya no existe.' : r.status === 'anulada' ? 'La cuenta de cobro está anulada.' : null;
   },
-  sent: (id) => void sqlite.prepare('UPDATE invoices SET sent_at = ? WHERE id = ?').run(now(), id),
+  sent: (id, meta, to, scheduledId) => {
+    if (getInvoice(id)) recordSend(id, to, { files: meta?.files, scheduledId });
+  },
 });
 
 export function invoiceDetail(r: InvoiceRow) {
@@ -1530,6 +1580,7 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
         ...detail,
         receipts: v.kind === 'owner' ? detail.receipts : receiptsOfInvoice(r.id).map(({ row, applied }) => ({ ...receiptForClient(row), appliedCop: applied })),
         profile: billingProfile(),
+        ...(v.kind === 'owner' ? { sends: invoiceSends(r.id) } : {}),
       });
       return true;
     }
@@ -1551,7 +1602,7 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
       if (body.status === 'anulada' || body.status === 'emitida') {
         sqlite.prepare('UPDATE invoices SET status = ?, updated_at = ? WHERE id = ?').run(body.status, now(), current.id);
       }
-      if (body.sent === true) sqlite.prepare('UPDATE invoices SET sent_at = ? WHERE id = ?').run(now(), current.id);
+      if (body.sent === true) recordSend(current.id, '');
       json(res, 200, invoiceDetail(getInvoice(current.id)!));
       return true;
     }
@@ -1626,9 +1677,19 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
           ...extra,
         ],
       };
+      // Para el historial: lo que fue además del PDF.
+      const sentFiles = [...links.map((l) => l.name), ...extra.map((f: { name: string }) => f.name)];
       if (sendAt) {
         // Programada: sale con el PDF de hoy a la hora elegida (si para entonces no está anulada).
-        const s = scheduleMail({ kind: 'invoice', refId: current.id, sendAt, mail: full, label: `cuenta de cobro ${current.number}`, path: `/cuentas-de-cobro/${current.id}` });
+        const s = scheduleMail({
+          kind: 'invoice',
+          refId: current.id,
+          sendAt,
+          mail: full,
+          meta: { files: sentFiles },
+          label: `cuenta de cobro ${current.number}`,
+          path: `/cuentas-de-cobro/${current.id}`,
+        });
         json(res, 200, { ...invoiceDetail(current), sentTo: to, scheduledAt: s.sendAt });
         return true;
       }
@@ -1638,7 +1699,7 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
         if (err instanceof google.GoogleError) throw new HttpError(502, err.message);
         throw err;
       }
-      sqlite.prepare('UPDATE invoices SET sent_at = ? WHERE id = ?').run(now(), current.id);
+      recordSend(current.id, to, { files: sentFiles });
       json(res, 200, { ...invoiceDetail(getInvoice(current.id)!), sentTo: to });
       return true;
     }
