@@ -9,6 +9,7 @@ import * as db from './db.ts';
 import { projectAnnexes, shareAnnexes } from './clientDocs.ts';
 import { projectAttachmentAnnexes, shareAttachmentAnnex } from './files.ts';
 import { createFormLink, formLinkState, type Field, type FormDef } from './forms.ts';
+import { cancelUpcomingMeetings, upcomingMeetings, type CancelledMeetings } from './meetings.ts';
 import { notify } from './notify.ts';
 
 /**
@@ -259,6 +260,8 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
         ),
         core: core(p.name).filter((f) => f.type !== 'seccion').map((f) => f.label),
         ...defaults(p),
+        // Las que se cancelan si lo marcas como finalizado.
+        upcomingMeetings: upcomingMeetings(p.id),
         // Lo de la Documentación del proyecto (att-) y lo de la documentación del cliente para este proyecto (doc-).
         annexes: [
           ...projectAttachmentAnnexes(p.id).map((a) => ({ ...a, key: `att-${a.id}`, where: 'Documentación del proyecto' })),
@@ -321,11 +324,13 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
       const a = actor(v);
       db.logActivity({ projectId: p.id, actorKind: a.kind, actorName: a.name, type: 'project_closing', data: { to: [...to, ...cc], survey: link.url, annexes: annexes.map((x) => x.name) } });
       notify('form_requested', { actor: v, projectId: p.id, title: `Encuesta de satisfacción de «${p.name}»`, body: 'Cuéntanos cómo te fue: son unos 3 minutos.', path: `/f/${link.token}` });
+      let meetingsCancelled: CancelledMeetings | null = null;
       if (body.finalize === true && p.status !== 'finalizado') {
         db.updateProject(p.id, { status: 'finalizado' });
         db.logActivity({ projectId: p.id, actorKind: a.kind, actorName: a.name, type: 'project_status', data: { from: p.status, to: 'finalizado' } });
+        meetingsCancelled = await cancelUpcomingMeetings(p.id, v);
       }
-      json(res, 200, stateOf(db.getProject(p.id)!));
+      json(res, 200, { ...stateOf(db.getProject(p.id)!), meetingsCancelled });
       return true;
     }
   }

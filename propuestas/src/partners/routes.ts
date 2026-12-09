@@ -39,7 +39,7 @@ import * as db from './db.ts';
 import { handleFiles, handlePage } from './files.ts';
 import { handleImages } from './images.ts';
 import { handleProposalMail, lastSend } from './proposalMail.ts';
-import { handleMeetings, scheduleMeeting } from './meetings.ts';
+import { cancelUpcomingMeetings, handleMeetings, scheduleMeeting, upcomingMeetings } from './meetings.ts';
 import { handleTemplates } from './templates.ts';
 import { handleCampaigns } from './campaigns.ts';
 import { handlePush } from './push.ts';
@@ -109,6 +109,8 @@ function projectDetail(p: db.Project, v: Viewer) {
     approvalNotes: p.approval_notes,
     ...(seesMoney(v) ? { pricing: p.pricing } : {}),
     ...(isStaff(v) ? { autoUpdates: autoUpdatesOn(p.id) } : {}),
+    // Reuniones que faltan: al finalizar el proyecto se cancelan (la app lo advierte antes).
+    ...(isStaff(v) ? { upcomingMeetings: upcomingMeetings(p.id) } : {}),
     // Rondas de ajustes incluidas: las del proyecto (null = las de Configuración) y las que rigen.
     revisionRounds: p.revision_rounds ?? null,
     revisionsIncluded: db.includedRounds(p),
@@ -796,7 +798,9 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         end_date: optDate(body.endDate),
         ...(v.kind === 'owner' && typeof body.pricing === 'string' ? { pricing: body.pricing.slice(0, 20_000) } : {}),
       });
-      return json(res, 200, projectDetail(db.getProject(p.id)!, v));
+      // Al finalizarlo, las reuniones que faltaban se cancelan (y se avisa a los invitados).
+      const meetings = status === 'finalizado' && p.status !== 'finalizado' ? await cancelUpcomingMeetings(p.id, v) : null;
+      return json(res, 200, { ...projectDetail(db.getProject(p.id)!, v), ...(meetings ? { meetingsCancelled: meetings } : {}) });
     }
 
     case 'DELETE projects/:id':

@@ -387,6 +387,10 @@ export interface ActivityItem {
 }
 
 export interface ProjectDetail extends ProjectSummary {
+  /** Solo equipo: reuniones que aún no ocurren (se cancelan al finalizar el proyecto). */
+  upcomingMeetings?: UpcomingMeeting[];
+  /** Solo en la respuesta de finalizarlo: las reuniones que se cancelaron. */
+  meetingsCancelled?: CancelledMeetings;
   scope: string;
   approvalNotes: string;
   pricing?: string;
@@ -840,3 +844,30 @@ export const durationLabel = (m: number) => (m < 60 ? `${m} min` : `${Math.floor
 /** Las duraciones de la lista más la que ya tenga la reunión, si no está entre ellas. */
 export const durationOptions = (current?: number) =>
   current && !MEETING_DURATIONS.includes(current) ? [...MEETING_DURATIONS, current].sort((a, b) => a - b) : MEETING_DURATIONS;
+
+export interface UpcomingMeeting {
+  id: number;
+  title: string;
+  startAt: string;
+}
+
+export interface CancelledMeetings {
+  cancelled: { title: string; startAt: string }[];
+  failed: { title: string; startAt: string; error: string }[];
+}
+
+/** Aviso antes de finalizar un proyecto que aún tiene reuniones agendadas. */
+export function upcomingMeetingsWarning(list: UpcomingMeeting[]): string {
+  const when = (m: UpcomingMeeting) => `«${m.title}» (${formatDateTime(m.startAt)})`;
+  return list.length === 1
+    ? `Se cancelará la reunión ${when(list[0])} y Google avisará a los invitados.`
+    : `Se cancelarán ${list.length} reuniones (${list.map(when).join(', ')}) y Google avisará a los invitados.`;
+}
+
+/** Resultado para el aviso: « · Se cancelaron 2 reuniones.» y, si alguna falló, cuál. */
+export function cancelledMeetingsNote(r: CancelledMeetings | null | undefined): { text: string; error: boolean } {
+  if (!r || (!r.cancelled.length && !r.failed.length)) return { text: '', error: false };
+  const ok = r.cancelled.length ? ` Se ${r.cancelled.length === 1 ? 'canceló 1 reunión pendiente' : `cancelaron ${r.cancelled.length} reuniones pendientes`}.` : '';
+  const bad = r.failed.length ? ` No se pudo cancelar ${r.failed.map((m) => `«${m.title}»`).join(', ')}: ${r.failed[0].error}` : '';
+  return { text: ok + bad, error: r.failed.length > 0 };
+}

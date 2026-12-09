@@ -5,6 +5,8 @@ import {
   loadChunk,
   navigate,
   PROJECT_STATUS,
+  cancelledMeetingsNote,
+  upcomingMeetingsWarning,
   seesMoney,
   useApi,
   useLocation,
@@ -310,11 +312,17 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
     });
   };
 
-  const setProjectStatus = (status: ProjectStatus) =>
-    run(async () => {
-      setData(await api<ProjectDetail>('PATCH', `projects/${p.id}`, { status }));
-      toast(`Proyecto ${PROJECT_STATUS[status].toLowerCase()}.`);
+  const setProjectStatus = (status: ProjectStatus) => {
+    // Al finalizarlo se cancelan las reuniones que faltan: avisar antes, porque a los invitados les llega la cancelación.
+    const upcoming = status === 'finalizado' ? (p.upcomingMeetings ?? []) : [];
+    if (upcoming.length && !confirm(`¿Finalizar el proyecto? ${upcomingMeetingsWarning(upcoming)}`)) return;
+    return run(async () => {
+      const r = await api<ProjectDetail>('PATCH', `projects/${p.id}`, { status });
+      setData(r);
+      const note = cancelledMeetingsNote(r.meetingsCancelled);
+      toast(`Proyecto ${PROJECT_STATUS[status].toLowerCase()}.${note.text}`, note.error);
     });
+  };
 
   const chooseView = (v: View) => {
     setView(v);

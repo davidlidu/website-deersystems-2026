@@ -317,6 +317,37 @@ export async function cancelMeeting(meetingId: number, v: Viewer): Promise<void>
   }
 }
 
+/** Reuniones del proyecto que aún no ocurren (agendadas o reservadas por confirmar), de la más próxima a la más lejana. */
+export function upcomingMeetings(projectId: number): { id: number; title: string; startAt: string }[] {
+  const rows = sqlite
+    .prepare("SELECT * FROM meetings WHERE project_id = ? AND status = 'programada' AND start_at > ? ORDER BY start_at")
+    .all(projectId, now()) as unknown as Row[];
+  return rows.map((m) => ({ id: m.id, title: m.title, startAt: m.start_at }));
+}
+
+export interface CancelledMeetings {
+  cancelled: { title: string; startAt: string }[];
+  /** Las que no se pudieron cancelar (p. ej. Google desconectado): siguen en el calendario y en el proyecto. */
+  failed: { title: string; startAt: string; error: string }[];
+}
+
+/**
+ * Al finalizar un proyecto: cancela sus reuniones futuras. Borra el evento de Calendar (Google avisa a los invitados),
+ * la reunión y su tarea del cronograma. Si una falla, sigue con las demás.
+ */
+export async function cancelUpcomingMeetings(projectId: number, v: Viewer): Promise<CancelledMeetings> {
+  const out: CancelledMeetings = { cancelled: [], failed: [] };
+  for (const m of upcomingMeetings(projectId)) {
+    try {
+      await cancelMeeting(m.id, v);
+      out.cancelled.push({ title: m.title, startAt: m.startAt });
+    } catch (err) {
+      out.failed.push({ title: m.title, startAt: m.startAt, error: (err as Error).message });
+    }
+  }
+  return out;
+}
+
 /**
  * Mueve una reunión agendada a otra fecha y hora (misma duración e invitados): actualiza el evento de Calendar,
  * avisa a los invitados y la tarea del cronograma la sigue. Lo usa el ajuste del plan con IA.
