@@ -28,6 +28,10 @@ export interface NexoAds {
   /** Estado en Nexo Bot: pending (en revisión), approved o rejected. */
   status?: 'pending' | 'approved' | 'rejected' | null;
   reviewNote?: string | null;
+  /** Cuándo Partners quitó la implementación de las cuotas del proyecto (pauta aprobada). */
+  waivedAt?: string | null;
+  /** Había cuotas de implementación ya pagadas o facturadas que quedaron para resolver a mano. */
+  waiveBlocked?: boolean;
 }
 
 /** Tamaño máximo del cuerpo de la aprobación cuando puede traer evidencia (en base64 pesa ~4/3). */
