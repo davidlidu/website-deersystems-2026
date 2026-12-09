@@ -10,6 +10,7 @@ import { resolveFile } from '../storage.ts';
 import { EMAIL_RE, str } from './common.ts';
 import * as db from './db.ts';
 import { extractDraft, type Draft } from './extract.ts';
+import { APPROVAL_BODY_WITH_ADS, readAds } from './adEvidence.ts';
 import { ensureNexoColumns, linkProject, provisionApproval, approvalView as nexobotApproval, readRequest as nexobotRequest } from './nexobot.ts';
 import { notify } from './notify.ts';
 import type { PaymentInput } from './payments.ts';
@@ -562,6 +563,18 @@ function page(p: Proposal, data: GeneratedData | null, options: PublicOption[], 
     : '';
   const plazo = data?.meta?.aprobacion?.plazo;
   const concepts = conceptsOf(data);
+  // Nexo Bot: si el cliente final llega por pauta de la agencia, adjunta la evidencia (beneficio que revisa DeerSystems).
+  const adsBlock = data?.meta?.aprobacion?.nexobot
+    ? `<fieldset class="opts" id="ads"><legend>¿Este cliente llegó por tu pauta?</legend>
+        <label class="opt"><input type="checkbox" id="adsOn"><span><strong>Sí, llegó por un anuncio con el que promocionamos el agente</strong><small>Tu pauta en Meta, Google, TikTok u otra para vender el agente con tu marca. Con la evidencia aprobada: sin implementación con DeerSystems, su primer mes en vivo pagas la mitad del mayorista y hay 3 meses de permanencia.</small></span></label>
+        <div id="adsBox" class="adsbox" hidden>
+          <label class="f">Captura del anuncio y del mensaje o formulario con el que llegó este cliente (imagen o PDF, hasta 3 archivos de 5 MB)<input type="file" id="adsFiles" accept="image/png,image/jpeg,image/webp,application/pdf" multiple></label>
+          <label class="f">O pega un enlace (biblioteca de anuncios, Drive…)<input type="text" id="adsLink" maxlength="1000" placeholder="https://"></label>
+          <label class="f">Campaña por la que llegó (opcional)<input type="text" id="adsNote" maxlength="500" placeholder="Ej.: Meta · anuncio «Agente IA para tu negocio»"></label>
+          <label class="check"><input type="checkbox" id="adsDeer"><span>La implementación la hacemos con DeerSystems.</span></label>
+        </div>
+      </fieldset>`
+    : '';
   // Cada concepto con su valor; si es una mensualidad que permite pago anual, elige mes a mes o anual.
   const payChoice = (c: Concept, i: number) =>
     c.anual
@@ -633,6 +646,7 @@ button:disabled{opacity:.6;cursor:wait}
 .known{padding:14px 16px;border:1px solid rgba(126,217,87,.35);border-radius:12px;background:rgba(126,217,87,.06)}.known p{margin:0 0 6px}.known__who{color:var(--ink)}
 .linkbtn{padding:0;border:0;background:none;color:var(--cian);font:500 13px/1.4 Inter,sans-serif;text-decoration:underline;cursor:pointer}
 input[readonly]{opacity:.7}
+.adsbox{display:grid;gap:12px;padding:14px;border:1px dashed var(--hairline);border-radius:12px}.adsbox[hidden]{display:none}input[type=file]{color:var(--body);font-size:13px}
 #who{display:grid;gap:16px}#who[hidden],.known[hidden]{display:none}
 </style></head><body><main>
 <a class="brand" href="${esc(HOME_URL)}"><b>Deer</b>Systems</a>
@@ -650,6 +664,7 @@ ${
   <form id="f" novalidate>
     ${opts}
     ${billing}
+    ${adsBlock}
 ${
   known
     ? `<div class="known" id="known">
@@ -723,6 +738,17 @@ ${
     f.addEventListener('change',function(e){if(e.target.name==='extra'||String(e.target.name).indexOf('pay_')===0)resum();});
     resum();
   }
+  var adsOn=document.getElementById('adsOn');
+  if(adsOn)adsOn.addEventListener('change',function(){document.getElementById('adsBox').hidden=!adsOn.checked;});
+  function readAds(){
+    if(!adsOn||!adsOn.checked)return Promise.resolve(null);
+    var files=[].slice.call(document.getElementById('adsFiles').files||[]),link=document.getElementById('adsLink').value.trim();
+    if(files.length>3)return Promise.reject(new Error('Adjunta máximo 3 archivos de evidencia.'));
+    if(files.some(function(x){return x.size>5*1024*1024;}))return Promise.reject(new Error('Cada archivo de evidencia debe pesar menos de 5 MB.'));
+    if(!files.length&&!link)return Promise.reject(new Error('Adjunta la captura del anuncio y de cómo llegó el cliente, o pega un enlace.'));
+    return Promise.all(files.map(function(x){return new Promise(function(ok,ko){var r=new FileReader();r.onload=function(){ok({name:x.name,data:String(r.result)});};r.onerror=function(){ko(new Error('No se pudo leer '+x.name));};r.readAsDataURL(x);});}))
+      .then(function(list){return {files:list,link:link,note:document.getElementById('adsNote').value.trim(),byDeer:document.getElementById('adsDeer').checked};});
+  }
   var other=document.getElementById('other');
   if(other)other.addEventListener('click',function(){
     document.getElementById('known').hidden=true;document.getElementById('who').hidden=false;
@@ -741,7 +767,7 @@ ${
     if(!asKnown&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(o.email||'').trim()))return fail('Escribe un correo válido.');
     if(!o.accept)return fail('Marca que aceptas la propuesta.');
     var label=btn.textContent;btn.disabled=true;btn.textContent='Enviando…';
-    fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)})
+    readAds().then(function(ads){if(ads)o.ads=ads;return fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});})
       .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'No se pudo enviar.');});})
       .then(function(){document.getElementById('form-card').hidden=true;document.getElementById('done').hidden=false;window.scrollTo(0,0);})
       .catch(function(x){fail(x.message);btn.disabled=false;btn.textContent=label;});
@@ -782,7 +808,9 @@ export async function handleApprovalPage(req: IncomingMessage, res: ServerRespon
   }
   if (req.method !== 'POST') throw new HttpError(405, 'Método no permitido.');
 
-  const body = await readJson(req, 16 * 1024);
+  // Con Nexo Bot puede venir la evidencia de pauta (archivos en base64).
+  const withNexo = !!nexobotRequest(data?.meta?.aprobacion?.nexobot);
+  const body = await readJson(req, withNexo ? APPROVAL_BODY_WITH_ADS : 16 * 1024);
   // Campo trampa: solo lo llenan los robots. Se responde como si todo fuera bien.
   if (str(body.website, 200)) return json(res, 200, { ok: true });
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '')
@@ -823,6 +851,8 @@ export async function handleApprovalPage(req: IncomingMessage, res: ServerRespon
   const choice = concepts.length ? describeChoice(concepts, wantedExtras, pay, currency) : null;
   // Solo cuentan los envíos válidos: un error al llenar el formulario no bloquea al cliente.
   rateLimit(ip);
+  // Nexo Bot: el cliente final llega por pauta de la agencia (evidencia guardada; Nexo Bot la revisa).
+  const ads = withNexo && body.ads ? await readAds(body.ads) : null;
 
   // Doble clic o reenvío: si ya aprobó lo mismo en las últimas 24 h y sigue abierta, no se repite.
   // Otra opción (p. ej. la fase siguiente) sí entra como aprobación nueva.
@@ -872,7 +902,7 @@ export async function handleApprovalPage(req: IncomingMessage, res: ServerRespon
   void generatePlan(id);
   // Nexo Bot: la agencia aprobó el plan de su cliente final; se crea en su cuenta, en implementación.
   const nexo = nexobotRequest(data?.meta?.aprobacion?.nexobot);
-  if (nexo) void provisionApproval(id, nexo);
+  if (nexo) void provisionApproval(id, nexo, ads);
 }
 
 async function confirmToClient(to: string, name: string, title: string, option: string) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, draftBody, durationLabel, durationOptions, emptyDraft, formatDateTime, money, today, useApi, useLocation, usd, type PaymentDraft, type ProjectPerson, type Side, type TeamMember, nexoTermsText, type NexoTerms } from '../lib';
+import { api, draftBody, durationLabel, durationOptions, emptyDraft, formatDateTime, money, today, useApi, useLocation, usd, type PaymentDraft, type ProjectPerson, type Side, type TeamMember, nexoAdsText, nexoTermsText, type NexoAds, type NexoTerms } from '../lib';
 import { ErrorBox, Link, Loading, MoneyInput, PageHead, SecretBox, useAction, useToast } from '../ui';
 import type { ClientApproval, ProposalRow } from './Proposals';
 import { DraftHead, DraftRow, patchDrafts, withPercents } from './project/Payments';
@@ -69,6 +69,7 @@ interface NexoApproval {
   clientId: string | null;
   error: string | null;
   terms: NexoTerms | null;
+  ads: NexoAds | null;
 }
 interface ClientRow {
   id: number;
@@ -787,6 +788,7 @@ export function ApprovePage({ proposalId }: { proposalId: number }) {
               <strong>Nexo Bot:</strong> {nexo.endClient} quedó creado en la cuenta de la agencia con el plan {nexo.planName}
               {nexoTermsText(nexo.terms)}, en implementación. La mensualidad empieza
               cuando completes la tarea de salida en vivo del proyecto (o con «Salida en vivo» en el proyecto).
+              {nexo.ads && <AdsLine ads={nexo.ads} />}
             </span>
           ) : (
             <span>
@@ -1526,6 +1528,22 @@ export function ApprovePage({ proposalId }: { proposalId: number }) {
           </section>
         </div>
       )}
+    </>
+  );
+}
+
+/** Pauta declarada al aprobar: estado y enlaces a la evidencia. */
+function AdsLine({ ads }: { ads: NexoAds }) {
+  return (
+    <>
+      {' '}
+      <strong>{nexoAdsText(ads)}.</strong>
+      {ads.note && <> {ads.note}.</>}{' '}
+      {ads.evidence.map((u, i) => (
+        <a key={u} href={u} target="_blank" rel="noreferrer noopener">
+          Evidencia {i + 1}{' '}
+        </a>
+      ))}
     </>
   );
 }
