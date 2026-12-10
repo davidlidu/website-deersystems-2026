@@ -73,10 +73,11 @@ export function PlanAdjustButton({ projectId, onApplied }: { projectId: number; 
   );
 }
 
-function PlanAdjustDialog({ projectId, onClose, onApplied }: { projectId: number; onClose: () => void; onApplied: () => void }) {
+/** `initial`: la instrucción ya escrita (p. ej. al retomar un proyecto en espera), para revisarla y pedir la propuesta. */
+export function PlanAdjustDialog({ projectId, initial, onClose, onApplied }: { projectId: number; initial?: string; onClose: () => void; onApplied: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initial ?? '');
   const [weekends, setWeekends] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +141,7 @@ function PlanAdjustDialog({ projectId, onClose, onApplied }: { projectId: number
               Google Calendar.
             </p>
             <textarea
-              rows={3}
+              rows={initial ? 6 : 3}
               value={text}
               disabled={thinking || busy}
               autoFocus

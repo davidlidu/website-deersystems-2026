@@ -9,6 +9,7 @@ import { projectReport } from '../mail.ts';
 import type { Viewer } from './auth.ts';
 import { actor, limitedToOwnTasks, requireStaff, str, visibleProject } from './common.ts';
 import * as db from './db.ts';
+import { cancelUpcomingMeetings, type CancelledMeetings } from './meetings.ts';
 import { notify } from './notify.ts';
 import { updateRecipients } from './updates.ts';
 
@@ -582,10 +583,12 @@ export async function handleReports(route: string, id: number, req: IncomingMess
         });
       }
       let closed = false;
+      let meetingsCancelled: CancelledMeetings | null = null;
       if (body.close === true && published.kind === 'final' && project.status !== 'finalizado') {
         db.updateProject(project.id, { status: 'finalizado' });
         db.logActivity({ projectId: project.id, actorKind: a.kind, actorName: a.name, type: 'project_status', data: { from: project.status, to: 'finalizado' } });
         closed = true;
+        meetingsCancelled = await cancelUpcomingMeetings(project.id, v);
       }
       let emailed: string[] = [];
       let emailError: string | null = null;
@@ -596,7 +599,7 @@ export async function handleReports(route: string, id: number, req: IncomingMess
           emailError = (err as Error).message;
         }
       }
-      json(res, 200, { report: view(getReport(report.id)!), closed, emailed, emailError });
+      json(res, 200, { report: view(getReport(report.id)!), closed, emailed, emailError, meetingsCancelled });
       return true;
     }
 

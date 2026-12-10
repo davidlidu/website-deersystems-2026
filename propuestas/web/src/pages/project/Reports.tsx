@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, formatDate, formatDateTime, useApi, type Me, type ProjectDetail } from '../../lib';
+import { api, cancelledMeetingsNote, formatDate, formatDateTime, upcomingMeetingsWarning, useApi, type CancelledMeetings, type Me, type ProjectDetail } from '../../lib';
 import { Empty, ErrorBox, Loading, Markdown, useAction, useToast } from '../../ui';
 import { Recipients, type MailInfo } from './Updates';
 
@@ -150,9 +150,14 @@ function PublishDialog({ report, project, onDone, onClose }: { report: Report; p
         toast(`Informe enviado a ${r.emailed.join(', ')}.`);
         onDone(r.report, false);
       } else {
-        const r = await api<{ report: Report; closed: boolean; emailed: string[]; emailError: string | null }>('POST', `reports/${report.id}/publish`, { email, close });
-        if (r.emailError) toast(`Publicado, pero el correo no salió: ${r.emailError}`, true);
-        else toast(`Informe publicado${r.emailed.length ? ` y enviado a ${r.emailed.join(', ')}` : ''}${r.closed ? '. El proyecto quedó finalizado.' : '.'}`);
+        const r = await api<{ report: Report; closed: boolean; emailed: string[]; emailError: string | null; meetingsCancelled: CancelledMeetings | null }>(
+          'POST',
+          `reports/${report.id}/publish`,
+          { email, close },
+        );
+        const note = cancelledMeetingsNote(r.meetingsCancelled);
+        if (r.emailError) toast(`Publicado, pero el correo no salió: ${r.emailError}${note.text}`, true);
+        else toast(`Informe publicado${r.emailed.length ? ` y enviado a ${r.emailed.join(', ')}` : ''}${r.closed ? '. El proyecto quedó finalizado.' : '.'}${note.text}`, note.error);
         onDone(r.report, r.closed);
       }
       ref.current?.close();
@@ -203,7 +208,10 @@ function PublishDialog({ report, project, onDone, onClose }: { report: Report; p
             {!republish && report.kind === 'final' && project.status !== 'finalizado' && (
               <label className="scope-check">
                 <input type="checkbox" checked={close} onChange={(e) => setClose(e.target.checked)} />
-                <span>Dejar el proyecto como finalizado</span>
+                <span>
+                  Dejar el proyecto como finalizado
+                  {close && !!project.upcomingMeetings?.length && <small> · {upcomingMeetingsWarning(project.upcomingMeetings)}</small>}
+                </span>
               </label>
             )}
             <div className="actions actions--tight">

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, formatDateTime, formatSize, upload, useApi } from '../../lib';
+import { api, cancelledMeetingsNote, formatDateTime, formatSize, upcomingMeetingsWarning, upload, useApi, type CancelledMeetings, type UpcomingMeeting } from '../../lib';
 import { Link, useAction, useToast } from '../../ui';
 
 /**
@@ -12,6 +12,8 @@ type Modality = 'web' | 'software' | 'ia' | 'marketing' | 'migracion' | 'soporte
 
 interface ClosingData {
   eligible: boolean;
+  /** Las que se cancelan si lo marcas como finalizado. */
+  upcomingMeetings: UpcomingMeeting[];
   progress: { total: number; done: number; percent: number };
   status: string;
   sent: {
@@ -282,6 +284,7 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
         </div>
         <label className="check">
           <input type="checkbox" checked={finalize} onChange={(e) => setFinalize(e.target.checked)} /> Marcar el proyecto como finalizado
+          {finalize && data.upcomingMeetings.length > 0 && <small className="hint"> · {upcomingMeetingsWarning(data.upcomingMeetings)}</small>}
         </label>
         <div className="actions actions--tight">
           <button
@@ -289,8 +292,17 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
             disabled={busy || !mods.length || !to.length || !!badExtra}
             onClick={() =>
               run(async () => {
-                await api('POST', `projects/${projectId}/closing`, { modalities: mods, to, cc, subject, message, finalize, annexes: annexKeys });
-                toast('Correo de cierre y encuesta enviados.');
+                const r = await api<{ meetingsCancelled: CancelledMeetings | null }>('POST', `projects/${projectId}/closing`, {
+                  modalities: mods,
+                  to,
+                  cc,
+                  subject,
+                  message,
+                  finalize,
+                  annexes: annexKeys,
+                });
+                const note = cancelledMeetingsNote(r.meetingsCancelled);
+                toast(`Correo de cierre y encuesta enviados.${note.text}`, note.error);
                 onSent();
               })
             }

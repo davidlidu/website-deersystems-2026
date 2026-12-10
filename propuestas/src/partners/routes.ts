@@ -39,7 +39,7 @@ import * as db from './db.ts';
 import { handleFiles, handlePage } from './files.ts';
 import { handleImages } from './images.ts';
 import { handleProposalMail, lastSend } from './proposalMail.ts';
-import { handleMeetings, scheduleMeeting } from './meetings.ts';
+import { cancelUpcomingMeetings, handleMeetings, scheduleMeeting, upcomingMeetings } from './meetings.ts';
 import { handleTemplates } from './templates.ts';
 import { handleCampaigns } from './campaigns.ts';
 import { handlePush } from './push.ts';
@@ -51,6 +51,7 @@ import { handleClosing } from './closing.ts';
 import { handleBilling } from './billing.ts';
 import { handleScheduled } from './scheduled.ts';
 import { handlePlanAdjust } from './planAdjust.ts';
+import { resumePlan, shiftSchedule } from './onHold.ts';
 import { handleFinance, projectTrm, todayBogota } from './finance.ts';
 import { handleImport } from './import-smartbilling.ts';
 import { handleOnlinePayments, handleWompiWebhook } from './online-payments.ts';
@@ -91,12 +92,22 @@ function projectSummary(p: db.Project, v: Viewer) {
     name: p.name,
     approvedOption: p.approved_option,
     status: p.status,
+    /** En espera desde (AAAA-MM-DD). */
+    pausedAt: p.paused_at ?? null,
     startDate: p.start_date,
     endDate: p.end_date,
     approvedAt: p.approved_at,
     progress: db.progressOf(p.id),
     ...(seesMoney(v) ? { proposalUrl: proposalUrl(p.proposal_id) } : {}),
   };
+}
+
+/** Fechas para retomar un proyecto en espera: desde cuándo esperaba (si no quedó guardado, lo que digas) y cuándo arranca. */
+function readResume(p: db.Project, body: Record<string, unknown>): { pausedSince: string; resumeDate: string } {
+  const resumeDate = optDate(body.resumeDate) ?? todayBogota();
+  const pausedSince = p.paused_at ?? optDate(body.pausedSince) ?? resumeDate;
+  if (resumeDate < pausedSince) throw new HttpError(400, 'La fecha de arranque no puede ser antes de la fecha en que quedó en espera.');
+  return { pausedSince, resumeDate };
 }
 
 function projectDetail(p: db.Project, v: Viewer) {
@@ -109,6 +120,8 @@ function projectDetail(p: db.Project, v: Viewer) {
     approvalNotes: p.approval_notes,
     ...(seesMoney(v) ? { pricing: p.pricing } : {}),
     ...(isStaff(v) ? { autoUpdates: autoUpdatesOn(p.id) } : {}),
+    // Reuniones que faltan: al finalizar el proyecto se cancelan (la app lo advierte antes).
+    ...(isStaff(v) ? { upcomingMeetings: upcomingMeetings(p.id) } : {}),
     // Rondas de ajustes incluidas: las del proyecto (null = las de Configuración) y las que rigen.
     revisionRounds: p.revision_rounds ?? null,
     revisionsIncluded: db.includedRounds(p),
@@ -760,7 +773,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     // Calendario general: lo que hay que entregar en todos los proyectos que ve esta persona.
     case 'GET deliveries': {
       const list = (v.kind === 'client' ? db.listProjects(v.clientId).filter((p) => clientSees(v, p)) : db.listProjects()).filter(
-        (p) => url.searchParams.get('all') === '1' || p.status !== 'finalizado',
+        // Lo finalizado y lo que está en espera no corre: solo se ve con «Incluir finalizados y en espera».
+        (p) => url.searchParams.get('all') === '1' || p.status === 'activo',
       );
       const team = teamNames();
       return json(res, 200, {
@@ -782,6 +796,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       const p = visibleProject(id, v);
       const body = await readJson(req);
       const status = db.PROJECT_STATUSES.find((s) => s === body.status);
+      // Se valida antes de guardar nada: retomar con fechas imposibles no debe dejarlo a medias.
+      const resumeDates = p.status === 'pausado' && status === 'activo' ? readResume(p, body) : null;
       if (status && status !== p.status) {
         const a = actor(v);
         db.logActivity({ projectId: p.id, actorKind: a.kind, actorName: a.name, type: 'project_status', data: { from: p.status, to: status } });
@@ -796,7 +812,44 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         end_date: optDate(body.endDate),
         ...(v.kind === 'owner' && typeof body.pricing === 'string' ? { pricing: body.pricing.slice(0, 20_000) } : {}),
       });
-      return json(res, 200, projectDetail(db.getProject(p.id)!, v));
+      let meetings = null;
+      let resumed = null;
+      if (status === 'finalizado' && p.status !== 'finalizado') {
+        // Al finalizarlo, las reuniones que faltaban se cancelan (y se avisa a los invitados).
+        meetings = await cancelUpcomingMeetings(p.id, v);
+        if (p.paused_at) db.updateProject(p.id, { paused_at: null });
+      } else if (status === 'pausado' && p.status !== 'pausado') {
+        // En espera: el cronograma se congela y las reuniones salen del calendario (sus tareas quedan para reagendarlas).
+        db.updateProject(p.id, { paused_at: todayBogota() });
+        meetings = await cancelUpcomingMeetings(p.id, v, { keepTasks: true, reason: 'proyecto en espera' });
+      } else if (resumeDates) {
+        // Se retoma: lo pendiente se corre los días hábiles que duró la espera (si así lo pides).
+        const plan = resumePlan(p, resumeDates.pausedSince, resumeDates.resumeDate);
+        const shifted = body.shift === false ? 0 : shiftSchedule(p, plan.workdays);
+        db.updateProject(p.id, { paused_at: null });
+        const a = actor(v);
+        db.logActivity({
+          projectId: p.id,
+          actorKind: a.kind,
+          actorName: a.name,
+          type: 'project_resumed',
+          data: { since: plan.pausedSince, on: plan.resumeDate, workdays: body.shift === false ? 0 : plan.workdays, tasks: shifted },
+        });
+        resumed = { ...plan, shifted: body.shift !== false };
+      }
+      return json(res, 200, {
+        ...projectDetail(db.getProject(p.id)!, v),
+        ...(meetings ? { meetingsCancelled: meetings } : {}),
+        ...(resumed ? { resumed } : {}),
+      });
+    }
+
+    // Antes de retomar un proyecto en espera: cuánto se correría el cronograma.
+    case 'GET projects/:id/resume-plan': {
+      requireStaff(v);
+      const p = visibleProject(id, v);
+      const r = readResume(p, { pausedSince: url.searchParams.get('since'), resumeDate: url.searchParams.get('on') });
+      return json(res, 200, resumePlan(p, r.pausedSince, r.resumeDate));
     }
 
     case 'DELETE projects/:id':
