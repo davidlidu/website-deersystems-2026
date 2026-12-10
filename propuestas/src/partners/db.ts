@@ -374,10 +374,27 @@ export const getClient = (id: number) => one<Client>('SELECT * FROM clients WHER
 export const getClientByEmail = (email: string) => one<Client>('SELECT * FROM clients WHERE email = ?', email);
 
 export function listClients() {
-  return all<Client & { projects: number; active_projects: number; last_login_at: string | null; account_active: number | null }>(
+  return all<
+    Client & {
+      projects: number;
+      active_projects: number;
+      paused_projects: number;
+      last_login_at: string | null;
+      account_active: number | null;
+      /** Personas del cliente con acceso al portal (cuentas activas) y cuentas en total. */
+      access_count: number;
+      accounts_total: number;
+      /** El último ingreso de cualquiera de sus personas. */
+      last_any_login_at: string | null;
+    }
+  >(
     `SELECT c.*,
        (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id) AS projects,
        (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id AND p.status = 'activo') AS active_projects,
+       (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id AND p.status = 'pausado') AS paused_projects,
+       (SELECT COUNT(*) FROM accounts x WHERE x.client_id = c.id AND x.role = 'client' AND x.active = 1) AS access_count,
+       (SELECT COUNT(*) FROM accounts x WHERE x.client_id = c.id AND x.role = 'client') AS accounts_total,
+       (SELECT MAX(x.last_login_at) FROM accounts x WHERE x.client_id = c.id AND x.role = 'client') AS last_any_login_at,
        a.last_login_at, a.active AS account_active
      FROM clients c LEFT JOIN accounts a ON a.id = (SELECT id FROM accounts WHERE client_id = c.id AND role = 'client' ORDER BY is_primary DESC, id LIMIT 1)
      ORDER BY c.name`,

@@ -10618,3 +10618,246 @@ ul.scope-history__reason {
 .resume-choice .closing-to__item small {
   white-space: normal;
 }
+
+/* ── Clientes y proyectos (equipo) */
+.cp-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 18px;
+}
+
+.cp-stat {
+  padding: 8px 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--body);
+  font: 400 0.85rem var(--font-body);
+  text-align: left;
+}
+
+button.cp-stat {
+  cursor: pointer;
+}
+
+button.cp-stat:hover,
+.cp-stat.is-on {
+  border-color: var(--cian);
+}
+
+.cp-stat strong {
+  margin-right: 4px;
+  color: var(--ink);
+  font-size: 1.05rem;
+}
+
+.cp-stat.is-alert {
+  border-color: rgba(239, 71, 111, 0.5);
+}
+
+.cp-stat.is-alert strong {
+  color: var(--coral);
+}
+
+.cp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.cp-toolbar .subtabs {
+  margin: 0;
+}
+
+.cp-section {
+  margin-top: 16px;
+}
+
+.cp-list {
+  display: grid;
+  gap: 10px;
+}
+
+.cp-client {
+  padding: 0;
+  overflow: hidden;
+}
+
+.cp-client__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 16px;
+}
+
+.cp-client__toggle {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--mute);
+  cursor: pointer;
+}
+
+.cp-client__toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+}
+
+.cp-client__name,
+.cp-client__access {
+  display: grid;
+  min-width: 0;
+}
+
+.cp-client__name a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.cp-client__name a:hover strong {
+  text-decoration: underline;
+}
+
+.cp-client__name small,
+.cp-client__access small {
+  overflow: hidden;
+  color: var(--mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-client__access {
+  justify-items: end;
+  gap: 2px;
+}
+
+.cp-client__projects {
+  border-top: 1px solid var(--hairline);
+}
+
+.cp-client__empty {
+  margin: 0;
+  padding: 10px 16px 14px 56px;
+  border-top: 1px solid var(--hairline);
+}
+
+.cp-project {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 110px minmax(120px, 1fr) 180px minmax(230px, auto);
+  gap: 14px;
+  align-items: center;
+  padding: 10px 16px 10px 56px;
+  color: var(--body);
+  text-decoration: none;
+}
+
+.cp-project + .cp-project {
+  border-top: 1px solid var(--hairline);
+}
+
+.cp-project:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cp-project.is-finalizado {
+  opacity: 0.6;
+}
+
+.cp-project__name {
+  display: grid;
+  min-width: 0;
+}
+
+.cp-project__name strong {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-project__name small,
+.cp-project__when {
+  color: var(--mute);
+  font-size: 0.82rem;
+}
+
+.cp-project .tag {
+  justify-self: start;
+}
+
+.cp-project__bar {
+  min-width: 0;
+}
+
+.cp-project__flags {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.tag--review {
+  border-color: rgba(0, 180, 216, 0.55);
+  color: var(--cian);
+}
+
+.tag--access-on {
+  border-color: rgba(126, 217, 87, 0.4);
+  color: var(--verde);
+}
+
+.tag--access-off {
+  border-color: rgba(239, 71, 111, 0.5);
+  color: var(--coral);
+}
+
+.tag--access-none {
+  color: var(--mute);
+}
+
+.cp-dir .table__row {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.3fr);
+}
+
+@media (max-width: 900px) {
+  .cp-project {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding-left: 16px;
+  }
+
+  .cp-project__bar,
+  .cp-project__when,
+  .cp-project__flags {
+    grid-column: 1 / -1;
+  }
+
+  .cp-project__flags {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .cp-client__head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .cp-client__access {
+    grid-column: 2;
+    justify-items: start;
+  }
+
+  .cp-client__head .btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .cp-client__empty {
+    padding-left: 16px;
+  }
+}
