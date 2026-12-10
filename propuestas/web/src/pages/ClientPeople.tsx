@@ -78,7 +78,7 @@ export function ClientPeople({
   };
 
   return (
-    <section className="section">
+    <section className="section" id="personas">
       <div className="section__head">
         <h2>Personas con acceso</h2>
         <button className="btn btn--outline btn--sm" onClick={() => setEditing('new')}>

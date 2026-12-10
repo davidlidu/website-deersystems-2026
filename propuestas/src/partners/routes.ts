@@ -98,8 +98,23 @@ function projectSummary(p: db.Project, v: Viewer) {
     endDate: p.end_date,
     approvedAt: p.approved_at,
     progress: db.progressOf(p.id),
+    // Para ordenar y destacar en la lista del equipo: entregas atrasadas y lo que espera revisión (no cuenta si está en espera o finalizado).
+    ...(isStaff(v) ? { attention: attentionOf(p) } : {}),
     ...(seesMoney(v) ? { proposalUrl: proposalUrl(p.proposal_id) } : {}),
   };
+}
+
+/** Lo que pide atención en un proyecto en marcha: tareas atrasadas y entregas en revisión. */
+function attentionOf(p: db.Project): { overdue: number; review: number } {
+  if (p.status !== 'activo') return { overdue: 0, review: 0 };
+  const today = todayBogota();
+  let overdue = 0;
+  let review = 0;
+  for (const t of db.listTasks(p.id)) {
+    if (t.status === 'en_revision') review++;
+    else if (t.status !== 'completada' && t.due_date && t.due_date < today) overdue++;
+  }
+  return { overdue, review };
 }
 
 /** Fechas para retomar un proyecto en espera: desde cuándo esperaba (si no quedó guardado, lo que digas) y cuándo arranca. */

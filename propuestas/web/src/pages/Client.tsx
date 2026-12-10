@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { accountSummary, api, docDate, formatDateTime, formatMoney, loadChunk, navigate, useApi, useLocation, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
 import { daysLate, today } from '../lib';
 import { Empty, ErrorBox, Link, Loading, PageHead, SecretBox, useAction, useToast } from '../ui';
@@ -364,6 +364,12 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
   const { busy, run } = useAction();
   const toast = useToast();
   const { query } = useLocation();
+
+  // «Ver accesos» desde la lista de clientes: baja hasta «Personas con acceso».
+  const wantsAccess = query.get('ver') === 'accesos';
+  useEffect(() => {
+    if (wantsAccess && data) requestAnimationFrame(() => document.getElementById('personas')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [wantsAccess, !!data]);
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;

@@ -195,6 +195,8 @@ export interface ProjectSummary {
   approvedAt: string;
   progress: Progress;
   proposalUrl?: string | null;
+  /** Solo equipo: tareas atrasadas y entregas en revisión (0 si está en espera o finalizado). */
+  attention?: { overdue: number; review: number };
 }
 
 export interface Task {
