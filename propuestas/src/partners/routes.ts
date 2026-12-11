@@ -62,7 +62,7 @@ import * as notifications from './notify.ts';
 import { handleWork } from './work.ts';
 import { handleReports } from './reports.ts';
 import { handleReviews } from './reviews.ts';
-import { handleScope } from './scope.ts';
+import { handleScope, recordScopeEdit, scopeSnapshot } from './scope.ts';
 import { handleNexoBilling } from './nexoBilling.ts';
 import { handleNexobot, projectView as nexobotProject } from './nexobot.ts';
 import { handlePeople, normalizePeople, peopleOf } from './people.ts';
@@ -539,6 +539,13 @@ async function addToProject(projectId: number, body: Record<string, unknown>, v:
       ...(fixedTrm && !existing.trm ? { trm: fixedTrm, trm_date: todayBogota() } : {}),
       ...(people.length ? { people: JSON.stringify(people) } : {}),
     });
+    // Lo aprobado después también amplía el alcance: queda en su historial, con el antes y el después.
+    const updated = db.getProject(projectId);
+    if (updated)
+      recordScopeEdit(projectId, scopeSnapshot(existing), scopeSnapshot(updated), v, {
+        title: `Se sumó ${draft.approvedOption || 'lo aprobado después'}`,
+        source: 'propuesta',
+      });
     const approvalId = Number(body.approvalId);
     if (approvalId && getApproval(approvalId)?.proposal_id === proposalId) closeApproval(approvalId, 'convertida', projectId);
     const a = actor(v);
@@ -829,6 +836,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         end_date: optDate(body.endDate),
         ...(v.kind === 'owner' && typeof body.pricing === 'string' ? { pricing: body.pricing.slice(0, 20_000) } : {}),
       });
+      {
+        const after = db.getProject(p.id);
+        if (after) recordScopeEdit(p.id, scopeSnapshot(p), scopeSnapshot(after), v, { reason: str(body.scopeReason, 1000) });
+      }
       let meetings = null;
       let resumed = null;
       if (status === 'finalizado' && p.status !== 'finalizado') {

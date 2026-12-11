@@ -41,8 +41,19 @@ interface ScopeChange {
   tasksRemoved: number;
   payments: string[];
   createdAt: string;
-  kind: 'retiro' | 'adicional' | 'ajuste';
-  detail: { base?: number; discountPercent?: number; payWhen?: string; payDate?: string | null; changes?: string[]; scopeChanged?: boolean };
+  kind: 'retiro' | 'adicional' | 'ajuste' | 'edicion';
+  detail: {
+    base?: number;
+    discountPercent?: number;
+    payWhen?: string;
+    payDate?: string | null;
+    changes?: string[];
+    scopeChanged?: boolean;
+    fields?: SnapshotField[];
+    source?: string;
+    before?: Partial<Snapshot>;
+    after?: Partial<Snapshot>;
+  };
 }
 
 interface ScopeData {
@@ -54,6 +65,88 @@ interface ScopeData {
   history: ScopeChange[];
 }
 
+interface Snapshot {
+  scope: string;
+  approvedOption: string;
+  approvalNotes: string;
+}
+type SnapshotField = keyof Snapshot;
+const FIELD_LABEL: Record<SnapshotField, string> = { scope: 'Texto del alcance', approvedOption: 'Opción aprobada', approvalNotes: 'Ajustes acordados' };
+
+/** Diferencia por líneas (LCS): lo que se quitó y lo que se agregó, con algo de contexto alrededor. */
+function lineDiff(a: string, b: string): { kind: 'same' | 'del' | 'add'; text: string }[] {
+  const x = a.split('\n');
+  const y = b.split('\n');
+  const n = x.length;
+  const m = y.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const out: { kind: 'same' | 'del' | 'add'; text: string }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (x[i] === y[j]) out.push({ kind: 'same', text: x[i++] }), j++;
+    else if (lcs[i + 1][j] >= lcs[i][j + 1]) out.push({ kind: 'del', text: x[i++] });
+    else out.push({ kind: 'add', text: y[j++] });
+  }
+  while (i < n) out.push({ kind: 'del', text: x[i++] });
+  while (j < m) out.push({ kind: 'add', text: y[j++] });
+  return out;
+}
+
+function TextDiff({ before, after }: { before: string; after: string }) {
+  const lines = lineDiff(before.trim(), after.trim());
+  // Solo lo que cambió y dos líneas alrededor; lo demás se resume.
+  const near = (k: number) => lines.slice(Math.max(0, k - 2), k + 3).some((l) => l.kind !== 'same');
+  const rows: React.ReactNode[] = [];
+  let skipped = 0;
+  lines.forEach((l, k) => {
+    if (l.kind === 'same' && !near(k)) {
+      skipped++;
+      return;
+    }
+    if (skipped) rows.push(<div key={`s${k}`} className="scope-diff__skip">··· {skipped === 1 ? '1 línea igual' : `${skipped} líneas iguales`}</div>);
+    skipped = 0;
+    rows.push(
+      <div key={k} className={`scope-diff__line is-${l.kind}`}>
+        <span aria-hidden="true">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>
+        {l.text || ' '}
+      </div>,
+    );
+  });
+  if (skipped) rows.push(<div key="end" className="scope-diff__skip">··· {skipped === 1 ? '1 línea igual' : `${skipped} líneas iguales`}</div>);
+  return <div className="scope-diff">{rows}</div>;
+}
+
+/** «Ver cambios»: el antes y el después de cada parte del alcance que cambió. */
+function ChangeDetail({ before, after }: { before?: Partial<Snapshot>; after?: Partial<Snapshot> }) {
+  const [open, setOpen] = useState(false);
+  if (!before || !after) return null;
+  const fields = (Object.keys(FIELD_LABEL) as SnapshotField[]).filter((k) => (before[k] ?? '').trim() !== (after[k] ?? '').trim());
+  if (!fields.length) return null;
+  return (
+    <>
+      <button className="linklike scope-history__toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? 'Ocultar cambios' : 'Ver cambios'}
+      </button>
+      {open &&
+        fields.map((k) => (
+          <div key={k} className="scope-history__diff">
+            <small>{FIELD_LABEL[k]}</small>
+            {k === 'scope' ? (
+              <TextDiff before={before[k] ?? ''} after={after[k] ?? ''} />
+            ) : (
+              <div className="scope-diff">
+                {(before[k] ?? '').trim() && <div className="scope-diff__line is-del"><span aria-hidden="true">−</span>{before[k]}</div>}
+                {(after[k] ?? '').trim() && <div className="scope-diff__line is-add"><span aria-hidden="true">+</span>{after[k]}</div>}
+              </div>
+            )}
+          </div>
+        ))}
+    </>
+  );
+}
+
 const toggle = <T,>(set: Set<T>, v: T, on: boolean) => {
   const next = new Set(set);
   if (on) next.add(v);
@@ -61,7 +154,7 @@ const toggle = <T,>(set: Set<T>, v: T, on: boolean) => {
   return next;
 };
 
-/** Historial de cambios de alcance (retiros, adicionales y ajustes), debajo del alcance aprobado (solo lo ves tú). */
+/** Historial de cambios de alcance (retiros, adicionales, ajustes y ediciones), debajo del alcance aprobado (solo lo ves tú). */
 export function ScopeHistory({ projectId, version }: { projectId: number; version: number }) {
   const { data } = useApi<ScopeData>(`projects/${projectId}/scope?v=${version}`);
   if (!data?.history.length) return null;
@@ -86,6 +179,17 @@ export function ScopeHistory({ projectId, version }: { projectId: number; versio
             ) : (
               h.reason && <span className="scope-history__reason">{h.reason}</span>
             )}
+            <ChangeDetail before={h.detail.before} after={h.detail.after} />
+          </div>
+        ) : h.kind === 'edicion' ? (
+          <div key={h.id} className="scope-history__item">
+            <strong>{h.optionName || 'Se editó el alcance'}</strong>
+            <span>
+              {formatDate(h.createdAt)}
+              {h.detail.fields?.length ? ` · ${h.detail.fields.map((f) => FIELD_LABEL[f]?.toLowerCase() ?? f).join(', ')}` : ''}
+            </span>
+            {h.reason && <span className="scope-history__reason">{h.reason}</span>}
+            <ChangeDetail before={h.detail.before} after={h.detail.after} />
           </div>
         ) : h.kind === 'adicional' ? (
           <div key={h.id} className="scope-history__item">
@@ -617,5 +721,119 @@ export function ScopeAddDialog({ projectId, onDone, onClose }: { projectId: numb
         </div>
       </div>
     </dialog>
+  );
+}
+
+/**
+ * Editar el alcance a mano: el texto, la opción aprobada y los ajustes acordados. Lo que cambie queda en el historial
+ * con el motivo y el antes y el después.
+ */
+export function ScopeEditDialog({
+  project,
+  onDone,
+  onClose,
+}: {
+  project: { id: number; scope: string; approvedOption: string; approvalNotes: string };
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [scope, setScope] = useState(project.scope);
+  const [option, setOption] = useState(project.approvedOption);
+  const [notes, setNotes] = useState(project.approvalNotes);
+  const [reason, setReason] = useState('');
+  const { busy, run } = useAction();
+  const toast = useToast();
+
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+
+  const changed = scope.trim() !== project.scope.trim() || option.trim() !== project.approvedOption.trim() || notes.trim() !== project.approvalNotes.trim();
+  const submit = () =>
+    run(async () => {
+      await api('PATCH', `projects/${project.id}`, { scope, approvedOption: option, approvalNotes: notes, scopeReason: reason });
+      toast('Alcance actualizado. El cambio quedó en el historial.');
+      onDone();
+      ref.current?.close();
+    });
+
+  return (
+    <dialog
+      ref={ref}
+      className="modal modal--send"
+      aria-labelledby="scope-edit-title"
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) ref.current?.close();
+      }}
+    >
+      <div className="modal__in">
+        <header className="modal__head">
+          <h2 id="scope-edit-title">Editar el alcance</h2>
+          <button className="icon-btn" onClick={() => ref.current?.close()} aria-label="Cerrar">
+            ✕
+          </button>
+        </header>
+        <p className="hint">Para corregir o precisar lo acordado. El plan de trabajo no cambia; para ajustar tareas usa «Ajustar con IA».</p>
+        <label className="field">
+          <span className="field__label">Opción aprobada</span>
+          <span className="input">
+            <input value={option} maxLength={160} onChange={(e) => setOption(e.target.value)} />
+          </span>
+        </label>
+        <label className="field">
+          <span className="field__label">Ajustes acordados</span>
+          <textarea rows={2} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+        <label className="field">
+          <span className="field__label">Alcance (Markdown)</span>
+          <textarea className="scope-edit__text" rows={14} value={scope} maxLength={30000} onChange={(e) => setScope(e.target.value)} />
+        </label>
+        <label className="field">
+          <span className="field__label">Motivo (queda en el historial)</span>
+          <textarea rows={2} value={reason} maxLength={1000} placeholder="Ej.: en la reunión del 10 de diciembre se acordó incluir el blog." onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {changed && (
+          <div className="scope-summary">
+            <strong>Así queda el cambio</strong>
+            <ChangeDetailOpen
+              before={{ scope: project.scope, approvedOption: project.approvedOption, approvalNotes: project.approvalNotes }}
+              after={{ scope, approvedOption: option, approvalNotes: notes }}
+            />
+          </div>
+        )}
+        <div className="actions actions--tight">
+          <button className="btn btn--primary btn--sm" disabled={busy || !changed} onClick={submit}>
+            {busy ? 'Guardando…' : 'Guardar cambios'}
+          </button>
+          <button className="btn btn--outline btn--sm" disabled={busy} onClick={() => ref.current?.close()}>
+            Cancelar
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+/** Igual que «Ver cambios», pero ya abierto (vista previa antes de guardar). */
+function ChangeDetailOpen({ before, after }: { before: Snapshot; after: Snapshot }) {
+  const fields = (Object.keys(FIELD_LABEL) as SnapshotField[]).filter((k) => before[k].trim() !== after[k].trim());
+  return (
+    <>
+      {fields.map((k) => (
+        <div key={k} className="scope-history__diff">
+          <small>{FIELD_LABEL[k]}</small>
+          {k === 'scope' ? (
+            <TextDiff before={before[k]} after={after[k]} />
+          ) : (
+            <div className="scope-diff">
+              {before[k].trim() && <div className="scope-diff__line is-del"><span aria-hidden="true">−</span>{before[k]}</div>}
+              {after[k].trim() && <div className="scope-diff__line is-add"><span aria-hidden="true">+</span>{after[k]}</div>}
+            </div>
+          )}
+        </div>
+      ))}
+    </>
   );
 }

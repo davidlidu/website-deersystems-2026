@@ -307,6 +307,44 @@ function labelFor(all: PublicOption[], remaining: PublicOption[], fallback: stri
   return combined(remaining, all).name;
 }
 
+/** Lo que define el alcance de un proyecto: el texto, la opción aprobada y los ajustes acordados. */
+export interface ScopeSnapshot {
+  scope: string;
+  approvedOption: string;
+  approvalNotes: string;
+}
+export const scopeSnapshot = (p: { scope: string; approved_option: string; approval_notes: string }): ScopeSnapshot => ({
+  scope: p.scope ?? '',
+  approvedOption: p.approved_option ?? '',
+  approvalNotes: p.approval_notes ?? '',
+});
+
+/**
+ * Deja en el historial de alcance cualquier cambio al texto, la opción aprobada o los ajustes acordados que no pase por
+ * Retirar / Agregar / Ajustar con IA (edición directa, otra propuesta sumada al proyecto…), con el antes y el después.
+ * No registra nada si no cambió.
+ */
+export function recordScopeEdit(projectId: number, before: ScopeSnapshot, after: ScopeSnapshot, v: Viewer, opts: { title?: string; reason?: string; source?: string } = {}): boolean {
+  const fields = (['scope', 'approvedOption', 'approvalNotes'] as const).filter((k) => before[k].trim() !== after[k].trim());
+  if (!fields.length) return false;
+  sqlite
+    .prepare(
+      `INSERT INTO scope_changes (project_id, option_id, option_name, amount, currency, reason, label_before, label_after, phases, tasks_removed, payments, created_at, created_by, kind, detail)
+       VALUES (?, '', ?, NULL, '', ?, ?, ?, '[]', 0, '[]', ?, ?, 'edicion', ?)`,
+    )
+    .run(
+      projectId,
+      (opts.title ?? 'Se editó el alcance').slice(0, 400),
+      (opts.reason ?? '').slice(0, 1000),
+      before.approvedOption,
+      after.approvedOption,
+      new Date().toISOString(),
+      v.email,
+      JSON.stringify({ fields, source: opts.source ?? 'edicion', before, after }),
+    );
+  return true;
+}
+
 export async function handleScope(route: string, id: number, req: IncomingMessage, res: ServerResponse, v: Viewer): Promise<boolean> {
   switch (route) {
     // Lo que se puede retirar, con sugerencias: para cada opción vigente, sus fases y pagos sin pagar.
@@ -326,7 +364,7 @@ export async function handleScope(route: string, id: number, req: IncomingMessag
         tasksRemoved: h.tasks_removed,
         payments: JSON.parse(h.payments) as string[],
         createdAt: h.created_at,
-        kind: h.kind === 'adicional' || h.kind === 'ajuste' ? h.kind : 'retiro',
+        kind: h.kind === 'adicional' || h.kind === 'ajuste' || h.kind === 'edicion' ? h.kind : 'retiro',
         detail: JSON.parse(h.detail || '{}') as Record<string, unknown>,
       }));
       json(res, 200, {
@@ -515,7 +553,7 @@ export async function handleScope(route: string, id: number, req: IncomingMessag
           plan.applied,
           new Date().toISOString(),
           v.email,
-          JSON.stringify({ changes, scopeChanged }),
+          JSON.stringify({ changes, scopeChanged, ...(scopeChanged ? { before: scopeSnapshot(project), after: { ...scopeSnapshot(project), scope } } : {}) }),
         );
       const a = actor(v);
       db.logActivity({
