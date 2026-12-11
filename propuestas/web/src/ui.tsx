@@ -163,6 +163,23 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
   );
 }
 
+/** Pie de una lista por tandas (usePaged): «Mostrar N más · Mostrar todas». */
+export function ShowMore({ rest, more, all, step = 300 }: { rest: number; more: () => void; all: () => void; step?: number }) {
+  if (!rest) return null;
+  return (
+    <div className="show-more">
+      <button className="btn btn--outline btn--sm" onClick={more}>
+        Mostrar {Math.min(rest, step)} más
+      </button>
+      {rest > step && (
+        <button className="linklike" onClick={all}>
+          Mostrar todas ({rest} más)
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty card">{children}</div>;
 }

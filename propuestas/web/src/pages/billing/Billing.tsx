@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, docDate, emptyRange, formatMoney, inRange, navigate, useApi, useLocation, type DateRange, type InvoiceSummary, type Receipt } from '../../lib';
-import { Empty, ErrorBox, Link, Loading, PageHead, useAction, useToast } from '../../ui';
+import { api, docDate, emptyRange, formatMoney, inRange, navigate, useApi, useLocation, usePaged, type DateRange, type InvoiceSummary, type Receipt } from '../../lib';
+import { Empty, ErrorBox, Link, Loading, PageHead, ShowMore, useAction, useToast } from '../../ui';
 import { InvoiceStatus } from './InvoiceStatus';
 import { DateFilter } from './DateFilter';
 import { ImportTab } from './Import';
@@ -65,6 +65,7 @@ function InvoicesTab() {
         (status === 'todas' || (status === 'anulada' ? i.status === 'anulada' : status === 'pagada' ? i.paid : i.status === 'emitida' && !i.paid)),
     );
   }, [data, term, hits, status, range]);
+  const paged = usePaged(shown);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
@@ -107,7 +108,7 @@ function InvoicesTab() {
             <span>Total</span>
             <span>Estado</span>
           </div>
-          {shown.map((i) => (
+          {paged.visible.map((i) => (
             <Link key={i.id} to={`/cuentas-de-cobro/${i.id}`} className={`table__row cc-row${i.status === 'anulada' ? ' is-void' : ''}`}>
               <span className="mono">
                 <strong>{i.number}</strong>
@@ -128,6 +129,7 @@ function InvoicesTab() {
               </span>
             </Link>
           ))}
+          <ShowMore rest={paged.rest} more={paged.more} all={paged.all} />
         </div>
       ) : (
         <Empty>{q || status !== 'todas' || range.mode !== 'todas' ? 'Ninguna cuenta de cobro coincide.' : 'Todavía no hay cuentas de cobro. Crea una o impórtalas de SmartBilling.'}</Empty>
@@ -152,6 +154,7 @@ function ReceiptsTab() {
       (r) => inRange(r.date, range) && (!s || `${r.clientName} ${r.method} ${r.notes ?? ''} ${(r.applications ?? []).map((a) => a.number).join(' ')}`.toLowerCase().includes(s)),
     );
   }, [data, q, range]);
+  const paged = usePaged(shown);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const list = data!;
@@ -215,7 +218,7 @@ function ReceiptsTab() {
             <span>Gestor</span>
             <span />
           </div>
-          {shown.map((r) => (
+          {paged.visible.map((r) => (
             <Fragment key={r.id}>
             <div
               className={`table__row rc-row is-clickable${openId === r.id ? ' is-open' : ''}`}
@@ -315,6 +318,7 @@ function ReceiptsTab() {
             {openId === r.id && <ReceiptDetail r={r} onUngroup={ungroup} onDelete={r.paymentId ? undefined : () => remove(r)} onEdit={r.paymentId ? undefined : () => { setEditing(r); setTimeout(() => document.querySelector('.receipt-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} />}
             </Fragment>
           ))}
+          <ShowMore rest={paged.rest} more={paged.more} all={paged.all} />
         </div>
       ) : (
         <Empty>{q || range.mode !== 'todas' ? 'Ningún abono coincide.' : 'Todavía no hay abonos.'}</Empty>

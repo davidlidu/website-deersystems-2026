@@ -10930,3 +10930,15 @@ button.cp-stat:hover,
     padding-left: 16px;
   }
 }
+
+/* Listas largas por tandas («Mostrar más») */
+.show-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--hairline);
+  font-size: 0.85rem;
+}

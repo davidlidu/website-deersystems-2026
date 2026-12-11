@@ -69,18 +69,29 @@ export const paymentMethodFor = (method: string): 'cash' | 'transfer' => (/efect
 // ───────── TRM (Superintendencia Financiera, datos abiertos) ─────────
 
 const trmCache = new Map<string, number>();
+/** Si datos.gov.co no respondió, no se vuelve a esperar por esa fecha durante unos minutos (cada intento puede tardar 8 s). */
+const trmMisses = new Map<string, number>();
+const TRM_RETRY_MS = 5 * 60_000;
 
 /** TRM vigente para una fecha (la del día hábil anterior si cae en fin de semana o festivo). */
 export async function trmFor(date: string): Promise<number | null> {
   if (trmCache.has(date)) return trmCache.get(date)!;
+  if (Date.now() - (trmMisses.get(date) ?? 0) < TRM_RETRY_MS) return null;
+  const value = await fetchTrm(date);
+  if (value) {
+    trmCache.set(date, value);
+    trmMisses.delete(date);
+  } else trmMisses.set(date, Date.now());
+  return value;
+}
+
+async function fetchTrm(date: string): Promise<number | null> {
   const q = new URLSearchParams({ $where: `vigenciadesde <= '${date}T00:00:00.000'`, $order: 'vigenciadesde DESC', $limit: '1' });
   try {
     const r = await fetch(`https://www.datos.gov.co/resource/32sa-8pi3.json?${q}`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) return null;
     const value = Number(((await r.json()) as { valor?: string }[])[0]?.valor);
-    if (!Number.isFinite(value) || value <= 0) return null;
-    trmCache.set(date, value);
-    return value;
+    return Number.isFinite(value) && value > 0 ? value : null;
   } catch {
     return null;
   }

@@ -12,7 +12,7 @@ export interface CatchUp {
   since: string | null;
 }
 
-export const useCatchUp = () => useApi<CatchUp>('billing/catch-up');
+export const useCatchUp = () => useApi<CatchUp>('billing/catch-up', { keep: true });
 
 /** El interruptor, en Configuración → Finanzas. */
 export function CatchUpSwitch() {
