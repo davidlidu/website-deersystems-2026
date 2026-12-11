@@ -32,6 +32,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.startsWith('/auth/')) {
+    apiCache.clear();
     navigate('/login');
     throw new ApiError(401, 'Tu sesión venció. Vuelve a entrar.');
   }
@@ -40,25 +41,42 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 }
 
 /** Carga datos al montar (y cuando cambian las dependencias); `reload` vuelve a pedirlos. */
-export function useApi<T>(path: string | null) {
-  const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({
-    data: null,
+/**
+ * Lo último que se vio de las pantallas principales: al volver a una se muestra al instante y se refresca por detrás
+ * (solo con `keep`, en vistas de consulta). Vive en memoria: se va al recargar la página, al salir o al cambiar de
+ * cuenta (esas acciones recargan la página).
+ */
+const apiCache = new Map<string, unknown>();
+const CACHE_MAX = 40;
+function remember(path: string, data: unknown): void {
+  apiCache.delete(path);
+  apiCache.set(path, data);
+  if (apiCache.size > CACHE_MAX) apiCache.delete(apiCache.keys().next().value!);
+}
+export const clearApiCache = () => apiCache.clear();
+
+export function useApi<T>(path: string | null, opts: { keep?: boolean } = {}) {
+  const keep = !!opts.keep;
+  const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>(() => ({
+    data: keep && path ? ((apiCache.get(path) as T | undefined) ?? null) : null,
     error: null,
     loading: !!path,
-  });
+  }));
   // Si cambia la ruta (otro mes, otro filtro) antes de que llegue la respuesta anterior, esa respuesta vieja se descarta.
   const seq = useRef(0);
   const load = useCallback(async () => {
     if (!path) return;
     const n = ++seq.current;
-    setState((s) => ({ ...s, loading: true }));
+    const cached = keep ? (apiCache.get(path) as T | undefined) : undefined;
+    setState((s) => (cached !== undefined ? { data: cached, error: null, loading: true } : { ...s, loading: true }));
     try {
       const data = await api<T>('GET', path);
+      if (keep) remember(path, data);
       if (n === seq.current) setState({ data, error: null, loading: false });
     } catch (err) {
       if (n === seq.current) setState({ data: null, error: (err as Error).message, loading: false });
     }
-  }, [path]);
+  }, [path, keep]);
   useEffect(() => {
     load();
   }, [load]);
@@ -68,6 +86,7 @@ export function useApi<T>(path: string | null) {
     // Lo que deja una acción es lo más nuevo: una recarga que siga en camino ya no lo pisa.
     setData: (data: T) => {
       seq.current++;
+      if (keep && path) remember(path, data);
       setState({ data, error: null, loading: false });
     },
   };
@@ -453,16 +472,28 @@ export interface TeamMember {
 
 // ───────── Formato ─────────
 
+/**
+ * Formateadores reutilizables: crear un Intl.DateTimeFormat (lo que hace por dentro cada toLocaleDateString) es caro,
+ * y en el calendario se formatean miles de fechas por render.
+ */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+export function dateFormat(locale: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(opts)}`;
+  let f = dateFormats.get(key);
+  if (!f) dateFormats.set(key, (f = new Intl.DateTimeFormat(locale, opts)));
+  return f;
+}
+
 export function formatDate(iso: string | null | undefined, withYear = true): string {
   if (!iso) return '—';
   // Las fechas "YYYY-MM-DD" son días, no instantes: se leen en hora local para no correrse un día.
   const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
-  return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
+  return dateFormat('es-CO', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) }).format(d);
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return dateFormat('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 }
 
 export const usd = (n: number) =>
@@ -471,7 +502,17 @@ export const usd = (n: number) =>
 export const compact = (n: number) => n.toLocaleString('es-CO', { notation: 'compact', maximumFractionDigits: 1 });
 
 /** Hoy en Bogotá, como "YYYY-MM-DD". */
-export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+let todayAt = 0;
+let todayIso = '';
+export const today = () => {
+  // Se llama miles de veces por render (isOverdue): se recalcula a lo sumo cada 10 s.
+  const now = Date.now();
+  if (now - todayAt > 10_000) {
+    todayIso = dateFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    todayAt = now;
+  }
+  return todayIso;
+};
 /** Días desde una fecha AAAA-MM-DD hasta hoy (Bogotá). */
 export const daysLate = (iso: string) => Math.max(0, Math.round((Date.parse(`${today()}T12:00:00`) - Date.parse(`${iso}T12:00:00`)) / 86_400_000));
 
@@ -514,7 +555,7 @@ export function monthGrid(iso: string): string[] {
 }
 
 export function dayLabel(iso: string, opts: Intl.DateTimeFormatOptions): string {
-  return parseDay(iso).toLocaleDateString('es-CO', opts);
+  return dateFormat('es-CO', opts).format(parseDay(iso));
 }
 
 /** Relativo y corto: "hace 5 min", "ayer", "12 oct". */

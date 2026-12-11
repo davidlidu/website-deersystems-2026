@@ -35,6 +35,7 @@ import {
   viewer,
   type Viewer,
 } from './auth.ts';
+import { db as sqlite } from '../db.ts';
 import * as db from './db.ts';
 import { handleFiles, handlePage } from './files.ts';
 import { handleImages } from './images.ts';
@@ -107,14 +108,15 @@ function projectSummary(p: db.Project, v: Viewer) {
 /** Lo que pide atención en un proyecto en marcha: tareas atrasadas y entregas en revisión. */
 function attentionOf(p: db.Project): { overdue: number; review: number } {
   if (p.status !== 'activo') return { overdue: 0, review: 0 };
-  const today = todayBogota();
-  let overdue = 0;
-  let review = 0;
-  for (const t of db.listTasks(p.id)) {
-    if (t.status === 'en_revision') review++;
-    else if (t.status !== 'completada' && t.due_date && t.due_date < today) overdue++;
-  }
-  return { overdue, review };
+  // Una sola consulta que cuenta (sin traer las tareas).
+  const r = sqlite
+    .prepare(
+      `SELECT COALESCE(SUM(status = 'en_revision'), 0) AS review,
+              COALESCE(SUM(status NOT IN ('completada', 'en_revision') AND due_date IS NOT NULL AND due_date < ?), 0) AS overdue
+       FROM tasks WHERE project_id = ?`,
+    )
+    .get(todayBogota(), p.id) as { review: number; overdue: number };
+  return { overdue: r.overdue, review: r.review };
 }
 
 /** Fechas para retomar un proyecto en espera: desde cuándo esperaba (si no quedó guardado, lo que digas) y cuándo arranca. */

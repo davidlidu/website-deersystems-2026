@@ -136,7 +136,24 @@ export function seesTaskId(v: Viewer, taskId: number | null, project: db.Project
 
 export const teamNames = () => new Map(db.listTeam().map((a) => [a.id, a.name || a.email]));
 
+/**
+ * Lo del proyecto que necesita cada tarea (si está en espera, rondas incluidas), calculado una vez por proyecto en
+ * cada petición: `team` se arma una vez por petición, así que sirve de llave y el caché se va con ella.
+ */
+const projectFacts = new WeakMap<Map<number, string>, Map<number, { onHold: boolean; rounds: number }>>();
+function factsOf(team: Map<number, string>, projectId: number) {
+  let byProject = projectFacts.get(team);
+  if (!byProject) projectFacts.set(team, (byProject = new Map()));
+  let f = byProject.get(projectId);
+  if (!f) {
+    const p = db.getProject(projectId);
+    byProject.set(projectId, (f = { onHold: p?.status === 'pausado', rounds: db.includedRounds(p) }));
+  }
+  return f;
+}
+
 export function taskView(t: db.Task, v: Viewer, team: Map<number, string>, comments?: Map<number, number>, files?: Map<number, number>) {
+  const facts = factsOf(team, t.project_id);
   return {
     id: t.id,
     phaseId: t.phase_id,
@@ -155,7 +172,7 @@ export function taskView(t: db.Task, v: Viewer, team: Map<number, string>, comme
     source: t.source,
     isMeeting: t.kind === 'reunion',
     // Proyecto en espera: el cronograma no corre, nada sale atrasado.
-    onHold: db.getProject(t.project_id)?.status === 'pausado',
+    onHold: facts.onHold,
     comments: comments?.get(t.id) ?? 0,
     files: files?.get(t.id) ?? 0,
     // El cliente solo mueve las tareas de su lado, y nunca las que ya están completadas.
@@ -164,7 +181,7 @@ export function taskView(t: db.Task, v: Viewer, team: Map<number, string>, comme
     // Entregas y ajustes: si es entrega al cliente, rondas usadas, incluidas (0 = sin límite) y quién aprobó.
     clientDelivery: !!t.client_delivery,
     revisionRound: t.revision_round ?? 0,
-    revisionsIncluded: db.includedRounds(db.getProject(t.project_id)),
+    revisionsIncluded: facts.rounds,
     approvedAt: t.approved_at ?? null,
     approvedBy: t.approved_by ?? null,
     canReview: canReview(t, v),

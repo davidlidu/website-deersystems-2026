@@ -288,3 +288,11 @@ createRoot(document.getElementById('root')!).render(
     </ToastProvider>
   </StrictMode>,
 );
+
+// Las pantallas más usadas se descargan en segundo plano cuando el navegador queda libre: abrir un proyecto o el
+// calendario ya no espera a bajar su código. Si falla (sin red), se cargan al entrar como siempre.
+const preload = () => {
+  for (const load of [() => import('./pages/Project'), () => import('./pages/Calendar')]) load().catch(() => {});
+};
+if ('requestIdleCallback' in window) requestIdleCallback(preload, { timeout: 4000 });
+else setTimeout(preload, 2500);
