@@ -631,6 +631,15 @@ export async function cancelCalendarEvent(eventId: string): Promise<void> {
   }
 }
 
+/** Un evento del calendario principal, como está ahora. Si lo borraron, vuelve con estado «cancelled». */
+export async function calendarEvent(eventId: string): Promise<CalendarEvent> {
+  const r = await gfetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, { headers: { Authorization: `Bearer ${await accessToken()}` } }, 8000);
+  if (r.status === 404 || r.status === 410) return { id: eventId, status: 'cancelled' } as CalendarEvent;
+  const data = (await r.json().catch(() => ({}))) as CalendarEvent & { error?: { message?: string } };
+  if (!r.ok) throw new GoogleError(`Calendar ${r.status}: ${data.error?.message ?? 'no se pudo leer el evento'}`);
+  return data;
+}
+
 /** Eventos del calendario principal de la cuenta conectada, con las recurrencias expandidas. */
 export async function calendarEvents(timeMin: string, timeMax: string): Promise<CalendarEvent[]> {
   const out: CalendarEvent[] = [];

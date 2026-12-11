@@ -810,6 +810,91 @@ const meetingSettings = (): MeetingSettings => ({ importExternal: false, ...(db.
 const syncState = (): SyncState => db.getSetting<SyncState>('meetings_sync') ?? { lastRun: null, lastError: null, found: 0, processed: 0 };
 let running: Promise<SyncState> | null = null;
 
+/**
+ * Aplica un evento de Calendar a su reunión (la crea si es de la plataforma): título, horario, invitados y Meet.
+ * Al cambiar, la tarea del cronograma la sigue (syncPlanTask). Devuelve si el evento es una reunión que se sigue.
+ */
+function applyEvent(e: google.CalendarEvent, ctx: { staff: Set<string>; clients: Map<string, number>; importExternal: boolean }): boolean {
+  const { staff, clients, importExternal } = ctx;
+  const existing = byEvent(e.id);
+  if (e.status === 'cancelled') {
+    if (existing && ['programada', 'esperando'].includes(existing.status)) remove(existing);
+    return false;
+  }
+  if (!e.start?.dateTime || !e.end?.dateTime) return false; // eventos de día completo
+  const attendees: Attendee[] = (e.attendees ?? [])
+    .filter((a) => a.email)
+    .map((a) => {
+      const email = a.email!.toLowerCase();
+      return { email, name: a.displayName ?? '', side: staff.has(email) ? 'deersystems' : clients.has(email) ? 'cliente' : 'otro' };
+    });
+  const own = e.extendedProperties?.private?.dsPartners === '1';
+  // Reuniones con clientes agendadas por fuera (otros temas): se ignoran, salvo que actives importarlas.
+  if (!own && !existing && !importExternal) return false;
+  const lockedProject = own ? Number(e.extendedProperties?.private?.dsProject) || null : null;
+  const clientId =
+    (lockedProject ? db.getProject(lockedProject)?.client_id : null) ??
+    attendees.map((a) => clients.get(a.email)).find(Boolean) ??
+    existing?.client_id ??
+    null;
+  // Reunión sin clientes: no es de la plataforma, salvo las llamadas comerciales con un prospecto (aún sin cuenta).
+  const sales = !!existing && existing.kind !== 'proyecto';
+  if (!clientId && !sales) return false;
+  const start = new Date(e.start.dateTime).toISOString();
+  const end = new Date(e.end.dateTime).toISOString();
+  const fields = {
+    title: withoutPrefix(e.summary?.trim() || '') || 'Reunión',
+    start_at: start,
+    end_at: end,
+    meet_code: meetCodeOf(e),
+    meet_url: e.hangoutLink ?? null,
+    calendar_url: e.htmlLink ?? null,
+    attendees: JSON.stringify(attendees),
+  };
+  if (!existing) {
+    insert({ event_id: e.id, client_id: clientId, project_id: lockedProject ?? projectFor(clientId!), status: end < now() ? 'esperando' : 'programada', ...fields });
+  } else {
+    // El proyecto lo puedes cambiar a mano: la sincronización no lo pisa.
+    update(existing.id, {
+      ...fields,
+      client_id: clientId ?? existing.client_id,
+      // Las llamadas comerciales no tienen proyecto todavía.
+      ...(existing.project_id || sales || !clientId ? {} : { project_id: projectFor(clientId) }),
+    });
+    if (existing.status === 'programada' && end < now()) update(existing.id, { status: 'esperando' });
+    if (existing.status === 'esperando' && end > now()) update(existing.id, { status: 'programada' });
+  }
+  return true;
+}
+
+const refreshedAt = new Map<number, number>();
+/**
+ * Trae de Calendar el evento de una reunión tal como está ahora (si la cambiaste allá, la tarea del cronograma la
+ * sigue al momento, sin esperar la sincronización). A lo sumo una vez cada 30 s por reunión; si Google falla, no pasa nada.
+ */
+export async function refreshFromCalendar(m: Row): Promise<boolean> {
+  if (!m.event_id || !['programada', 'esperando'].includes(m.status)) return false;
+  if (!google.connectionStatus().connected || !google.hasAnyScope('calendar.events', 'calendar.readonly')) return false;
+  if (Date.now() - (refreshedAt.get(m.id) ?? 0) < 30_000) return false;
+  refreshedAt.set(m.id, Date.now());
+  try {
+    const before = JSON.stringify([m.title, m.start_at, m.end_at, m.status]);
+    applyEvent(await google.calendarEvent(m.event_id), { staff: staffEmails(), clients: clientByEmail(), importExternal: meetingSettings().importExternal });
+    const after = get(m.id);
+    return !after || JSON.stringify([after.title, after.start_at, after.end_at, after.status]) !== before;
+  } catch {
+    return false;
+  }
+}
+
+/** Sincroniza en segundo plano si la última vuelta fue hace más de 2 minutos (al abrir un proyecto o el calendario). */
+export function syncSoon(): void {
+  if (running || !google.connectionStatus().connected) return;
+  const last = syncState().lastRun;
+  if (last && Date.now() - new Date(last).getTime() < 2 * 60_000) return;
+  sync().catch((err) => console.error('Sincronización de reuniones:', err));
+}
+
 /** Lee el calendario, actualiza las reuniones y procesa las que ya terminaron. Nunca corre dos veces a la vez. */
 export function sync(): Promise<SyncState> {
   running ??= doSync().finally(() => (running = null));
@@ -825,62 +910,10 @@ async function doSync(): Promise<SyncState> {
       throw new Error('Faltan permisos de Google para Calendar y Meet: vuelve a conectar la cuenta en Configuración.');
     }
     const { importExternal } = meetingSettings();
-
-    const staff = staffEmails();
-    const clients = clientByEmail();
     const events = await google.calendarEvents(new Date(Date.now() - 14 * 86_400_000).toISOString(), new Date(Date.now() + 60 * 86_400_000).toISOString());
 
-    for (const e of events) {
-      const existing = byEvent(e.id);
-      if (e.status === 'cancelled') {
-        if (existing && ['programada', 'esperando'].includes(existing.status)) remove(existing);
-        continue;
-      }
-      if (!e.start?.dateTime || !e.end?.dateTime) continue; // eventos de día completo
-      const attendees: Attendee[] = (e.attendees ?? [])
-        .filter((a) => a.email)
-        .map((a) => {
-          const email = a.email!.toLowerCase();
-          return { email, name: a.displayName ?? '', side: staff.has(email) ? 'deersystems' : clients.has(email) ? 'cliente' : 'otro' };
-        });
-      const own = e.extendedProperties?.private?.dsPartners === '1';
-      // Reuniones con clientes agendadas por fuera (otros temas): se ignoran, salvo que actives importarlas.
-      if (!own && !existing && !importExternal) continue;
-      const lockedProject = own ? Number(e.extendedProperties?.private?.dsProject) || null : null;
-      const clientId =
-        (lockedProject ? db.getProject(lockedProject)?.client_id : null) ??
-        attendees.map((a) => clients.get(a.email)).find(Boolean) ??
-        existing?.client_id ??
-        null;
-      // Reunión sin clientes: no es de la plataforma, salvo las llamadas comerciales con un prospecto (aún sin cuenta).
-      const sales = !!existing && existing.kind !== 'proyecto';
-      if (!clientId && !sales) continue;
-      state.found++;
-      const start = new Date(e.start.dateTime).toISOString();
-      const end = new Date(e.end.dateTime).toISOString();
-      const fields = {
-        title: withoutPrefix(e.summary?.trim() || '') || 'Reunión',
-        start_at: start,
-        end_at: end,
-        meet_code: meetCodeOf(e),
-        meet_url: e.hangoutLink ?? null,
-        calendar_url: e.htmlLink ?? null,
-        attendees: JSON.stringify(attendees),
-      };
-      if (!existing) {
-        insert({ event_id: e.id, client_id: clientId, project_id: lockedProject ?? projectFor(clientId!), status: end < now() ? 'esperando' : 'programada', ...fields });
-      } else {
-        // El proyecto lo puedes cambiar a mano: la sincronización no lo pisa.
-        update(existing.id, {
-          ...fields,
-          client_id: clientId ?? existing.client_id,
-          // Las llamadas comerciales no tienen proyecto todavía.
-          ...(existing.project_id || sales || !clientId ? {} : { project_id: projectFor(clientId) }),
-        });
-        if (existing.status === 'programada' && end < now()) update(existing.id, { status: 'esperando' });
-        if (existing.status === 'esperando' && end > now()) update(existing.id, { status: 'programada' });
-      }
-    }
+    const ctx = { staff: staffEmails(), clients: clientByEmail(), importExternal };
+    for (const e of events) if (applyEvent(e, ctx)) state.found++;
 
     // Reuniones terminadas: buscar la transcripción (hasta 6 por vuelta) y generar el resumen.
     const pending = sqlite
@@ -948,7 +981,7 @@ export async function sweepFinishedProjects(): Promise<void> {
   if (cancelled || failed.length) console.log(`Proyectos finalizados: ${cancelled} reuniones futuras canceladas${failed.length ? `; sin cancelar: ${failed.join('; ')}` : ''}.`);
 }
 
-/** Cada 10 minutos, si Google está conectado. */
+/** Cada 5 minutos, si Google está conectado (y al abrir un proyecto o el calendario, con syncSoon). */
 export function startScheduler(): void {
   const tick = () => {
     if (!google.connectionStatus().connected) return;
@@ -958,7 +991,7 @@ export function startScheduler(): void {
       .catch((err) => console.error('Barrido de reuniones de proyectos finalizados:', err));
   };
   setTimeout(tick, 30_000).unref();
-  setInterval(tick, 10 * 60_000).unref();
+  setInterval(tick, 5 * 60_000).unref();
 }
 
 // ───────── Correo del resumen ─────────
@@ -1485,9 +1518,18 @@ ${context}
       if (!task) throw new HttpError(404, 'La tarea no existe.');
       visibleProject(task.project_id, v);
       linkOrphanMeetings(task.project_id);
-      const m = sqlite.prepare('SELECT * FROM meetings WHERE plan_task_id = ?').get(task.id) as unknown as Row | undefined;
+      let m = sqlite.prepare('SELECT * FROM meetings WHERE plan_task_id = ?').get(task.id) as unknown as Row | undefined;
+      // Si la cambiaste en Calendar, la reunión y la tarea se ponen al día antes de mostrarlas.
+      const changed = m ? await refreshFromCalendar(m) : false;
+      if (changed) m = sqlite.prepare('SELECT * FROM meetings WHERE plan_task_id = ?').get(task.id) as unknown as Row | undefined;
+      const fresh = changed ? db.getTask(task.id) : undefined;
       const shown = m && shownTo(m, v);
-      json(res, 200, { meeting: shown ? view(m, v) : null, canSchedule: v.kind === 'owner' && google.connectionStatus().connected && google.hasAnyScope('calendar.events') });
+      json(res, 200, {
+        meeting: shown ? view(m!, v) : null,
+        canSchedule: v.kind === 'owner' && google.connectionStatus().connected && google.hasAnyScope('calendar.events'),
+        // La tarea como quedó (si cambió con Calendar), para que el panel la muestre al día.
+        ...(changed ? { task: fresh ? { title: fresh.title, phaseId: fresh.phase_id, startDate: fresh.start_date, dueDate: fresh.due_date, status: fresh.status } : null } : {}),
+      });
       return true;
     }
 
