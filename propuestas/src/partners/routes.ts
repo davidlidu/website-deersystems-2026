@@ -40,7 +40,7 @@ import * as db from './db.ts';
 import { handleFiles, handlePage } from './files.ts';
 import { handleImages } from './images.ts';
 import { handleProposalMail, lastSend } from './proposalMail.ts';
-import { cancelUpcomingMeetings, handleMeetings, scheduleMeeting, upcomingMeetings } from './meetings.ts';
+import { cancelUpcomingMeetings, handleMeetings, scheduleMeeting, syncSoon, upcomingMeetings } from './meetings.ts';
 import { handleTemplates } from './templates.ts';
 import { handleCampaigns } from './campaigns.ts';
 import { handlePush } from './push.ts';
@@ -796,6 +796,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
 
     // Calendario general: lo que hay que entregar en todos los proyectos que ve esta persona.
     case 'GET deliveries': {
+      // Lo que cambiaste en Calendar llega a las tareas sin esperar la vuelta de 5 minutos.
+      syncSoon();
       const list = (v.kind === 'client' ? db.listProjects(v.clientId).filter((p) => clientSees(v, p)) : db.listProjects()).filter(
         // Lo finalizado y lo que está en espera no corre: solo se ve con «Incluir finalizados y en espera».
         (p) => url.searchParams.get('all') === '1' || p.status === 'activo',
@@ -813,6 +815,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     }
 
     case 'GET projects/:id':
+      syncSoon();
       return json(res, 200, projectDetail(visibleProject(id, v), v));
 
     case 'PATCH projects/:id': {

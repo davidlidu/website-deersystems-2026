@@ -72,8 +72,28 @@ const meetingWhen = (m: Meeting) => {
  * Las reuniones del plan, en el mismo detalle: cuándo es (fecha y hora), el enlace de Meet y, para ti, agendarla
  * en Calendar o cambiarle la fecha y hora sin ir al calendario de reuniones.
  */
-function MeetingBlock({ me, project, task, form, onChanged }: { me: Me; project: ProjectDetail; task: Task; form: Form; onChanged: () => void }) {
-  const { data, loading, reload } = useApi<{ meeting: Meeting | null; canSchedule: boolean }>(`tasks/${task.id}/meeting`);
+type SyncedTask = Pick<Task, 'title' | 'phaseId' | 'startDate' | 'dueDate' | 'status'>;
+
+function MeetingBlock({
+  me,
+  project,
+  task,
+  form,
+  onChanged,
+  onSynced,
+}: {
+  me: Me;
+  project: ProjectDetail;
+  task: Task;
+  form: Form;
+  onChanged: () => void;
+  /** La reunión cambió en Calendar y la tarea se puso al día: el panel muestra las fechas nuevas. */
+  onSynced?: (t: SyncedTask) => void;
+}) {
+  const { data, loading, reload } = useApi<{ meeting: Meeting | null; canSchedule: boolean; task?: SyncedTask | null }>(`tasks/${task.id}/meeting`);
+  useEffect(() => {
+    if (data?.task) onSynced?.(data.task);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState<null | 'edit' | 'schedule'>(null);
   const owner = me.role === 'owner';
   if (loading && !data) return <Loading />;
@@ -360,7 +380,20 @@ export function TaskDrawer({
                 </span>
               </label>
             </div>
-            {task?.isMeeting && <MeetingBlock me={me} project={project} task={task} form={form} onChanged={() => onReload?.()} />}
+            {task?.isMeeting && (
+              <MeetingBlock
+                me={me}
+                project={project}
+                task={task}
+                form={form}
+                onChanged={() => onReload?.()}
+                onSynced={(t) => {
+                  // Lo que cambió en Calendar entra al formulario, salvo que ya estuvieras editando la tarea.
+                  if (!dirty) setForm((f) => ({ ...f, title: t.title, phaseId: t.phaseId, startDate: t.startDate ?? '', dueDate: t.dueDate ?? '' }));
+                  onReload?.();
+                }}
+              />
+            )}
             <label className="check">
               <input type="checkbox" checked={form.isMeeting} onChange={(e) => set({ isMeeting: e.target.checked })} />
               Es una reunión con el cliente (franja naranja en el cronograma)
@@ -450,7 +483,7 @@ export function TaskDrawer({
                   {formatDate(task.dueDate)}
                 </span>
               </div>
-              {task.isMeeting && <MeetingBlock me={me} project={project} task={task} form={toForm(task)} onChanged={() => onReload?.()} />}
+              {task.isMeeting && <MeetingBlock me={me} project={project} task={task} form={toForm(task)} onChanged={() => onReload?.()} onSynced={() => onReload?.()} />}
               {task.description && <Markdown text={task.description} />}
               {task.side === 'cliente' && task.status !== 'completada' && (
                 <p className="callout">Cuando termines tu parte, cambia el estado a «En revisión». DeerSystems la revisa y la cierra.</p>
