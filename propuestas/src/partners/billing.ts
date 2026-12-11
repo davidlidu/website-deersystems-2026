@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { db as sqlite } from '../db.ts';
 import * as google from '../google.ts';
@@ -1398,6 +1398,30 @@ const EMPTY_PROFILE: BillingProfile = {
 
 export const billingProfile = (): BillingProfile => ({ ...EMPTY_PROFILE, ...(db.getSetting<Partial<BillingProfile>>('billing_profile') ?? {}) });
 
+// ── Imágenes del perfil como archivos aparte: van en la cuenta de cobro como data URL de hasta ~1,5 MB cada una, y
+// dentro del JSON se descargaban completas cada vez que se abría una (sin caché). Ahora la vista recibe un enlace con
+// la huella de la imagen, que el navegador guarda: se baja una sola vez mientras no cambie.
+const PROFILE_IMAGES = ['logo', 'signature', 'qr'] as const;
+type ProfileImage = (typeof PROFILE_IMAGES)[number];
+const imageTags = new Map<string, string>();
+/** Huella corta de la imagen (se recuerda la última de cada una para no recalcularla en cada petición). */
+function imageTag(kind: ProfileImage, data: string): string {
+  const key = `${kind}:${data.length}:${data.slice(-64)}`;
+  let tag = imageTags.get(key);
+  if (!tag) {
+    tag = createHash('sha1').update(data).digest('hex').slice(0, 12);
+    for (const k of imageTags.keys()) if (k.startsWith(`${kind}:`)) imageTags.delete(k);
+    imageTags.set(key, tag);
+  }
+  return tag;
+}
+const imageUrl = (kind: ProfileImage, data: string | null) => (data ? `/api/billing/profile/image/${kind}?v=${imageTag(kind, data)}` : null);
+
+/** El perfil para mostrar (cuenta de cobro, formulario, inicio del cliente): las imágenes como enlace, no como data URL. */
+export function profileForView(p: BillingProfile = billingProfile()): BillingProfile {
+  return { ...p, logo: imageUrl('logo', p.logo), signature: imageUrl('signature', p.signature), qr: imageUrl('qr', p.qr) };
+}
+
 /** Imágenes (logo, firma, QR de pago) como data URL; máx. ~1,5 MB cada una. */
 function readImage(v: unknown, current: string | null): string | null {
   if (v === undefined) return current;
@@ -1437,7 +1461,7 @@ export function saveBillingProfile(body: Record<string, unknown>): BillingProfil
 /** Lo que el cliente necesita para pagar: datos bancarios y QR. */
 export const paymentInstructions = () => {
   const p = billingProfile();
-  return { name: p.name, docType: p.docType, docNumber: p.docNumber, bankInfo: p.bankInfo, bankInfoUsd: p.bankInfoUsd, qr: p.qr };
+  return { name: p.name, docType: p.docType, docNumber: p.docNumber, bankInfo: p.bankInfo, bankInfoUsd: p.bankInfoUsd, qr: imageUrl('qr', p.qr) };
 };
 
 // ───────── Búsqueda en el contenido ─────────
@@ -1579,7 +1603,7 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
       json(res, 200, {
         ...detail,
         receipts: v.kind === 'owner' ? detail.receipts : receiptsOfInvoice(r.id).map(({ row, applied }) => ({ ...receiptForClient(row), appliedCop: applied })),
-        profile: billingProfile(),
+        profile: profileForView(),
         ...(v.kind === 'owner' ? { sends: invoiceSends(r.id) } : {}),
       });
       return true;
@@ -1894,8 +1918,29 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
 
     case 'GET billing/profile':
       requireOwner(v);
-      json(res, 200, billingProfile());
+      // Configuración edita las imágenes (las necesita completas); el formulario de la cuenta de cobro solo las muestra.
+      json(res, 200, url.searchParams.get('images') === 'url' ? profileForView() : billingProfile());
       return true;
+
+    // Logo, firma o QR de pago del perfil, como imagen. Con ?v= (la huella) el navegador la guarda: cambia el enlace si cambia la imagen.
+    case 'GET billing/profile/image/logo':
+    case 'GET billing/profile/image/signature':
+    case 'GET billing/profile/image/qr': {
+      if (!seesMoney(v)) throw new HttpError(403, 'No tienes acceso a la facturación.');
+      const kind = route.split('/').pop() as ProfileImage;
+      const m = billingProfile()[kind]?.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/);
+      if (!m) throw new HttpError(404, 'No hay imagen.');
+      const body = Buffer.from(m[2], 'base64');
+      const fresh = url.searchParams.get('v') === imageTag(kind, billingProfile()[kind]!);
+      res.writeHead(200, {
+        'Content-Type': m[1],
+        'Content-Length': body.length,
+        'Cache-Control': fresh ? 'private, max-age=31536000, immutable' : 'private, no-cache',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(body);
+      return true;
+    }
 
     case 'PUT billing/profile':
       requireOwner(v);

@@ -131,7 +131,7 @@ function QuickClient({ onCreated, onCancel }: { onCreated: (c: ClientOption) => 
 /** Crear o editar una cuenta de cobro. Desde una cuota del plan de pagos llega ya armada. */
 export function InvoiceFormPage({ id }: { id?: number }) {
   const { query } = useLocation();
-  const profile = useApi<BillingProfile>('billing/profile');
+  const profile = useApi<BillingProfile>('billing/profile?images=url', { keep: true });
   const clients = useApi<ClientOption[]>('clients');
   const existing = useApi<InvoiceDetail>(id ? `invoices/${id}` : null);
   const nextNumber = useApi<{ number: string }>(id ? null : 'invoices/next-number');
