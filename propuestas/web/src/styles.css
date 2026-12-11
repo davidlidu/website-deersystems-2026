@@ -8429,6 +8429,75 @@ ul.scope-history__reason {
   margin: 2px 0 0;
 }
 
+/* Antes y después de un cambio de alcance */
+.scope-history__toggle {
+  justify-self: start;
+  font-size: 0.8rem;
+}
+
+.scope-history__diff {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.scope-history__diff > small {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+.scope-diff {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.scope-diff__line {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--body);
+}
+
+.scope-history__item .scope-diff__line span,
+.scope-diff__line span {
+  flex: none;
+  width: 1ch;
+  color: inherit;
+}
+
+.scope-diff__line.is-add {
+  background: rgba(126, 217, 87, 0.12);
+  color: var(--ink);
+}
+
+.scope-diff__line.is-del {
+  background: rgba(239, 71, 111, 0.12);
+  color: var(--mute);
+  text-decoration: line-through;
+  text-decoration-color: rgba(239, 71, 111, 0.5);
+}
+
+.scope-diff__skip {
+  padding: 2px 10px;
+  color: var(--mute);
+  font-style: italic;
+}
+
+.scope-edit__text {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
 /* Proyecto compartido: equipo del proyecto */
 .people {
   display: grid;

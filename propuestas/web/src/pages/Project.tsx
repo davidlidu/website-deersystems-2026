@@ -35,7 +35,7 @@ import { DeliveriesButton } from './project/Review';
 import { ReportsPanel } from './project/Reports';
 import { ScopeAiDialog } from './project/ScopeAi';
 import { ProjectPeopleCard } from './project/People';
-import { ScopeAddDialog, ScopeHistory, ScopeRemoveDialog } from './project/ScopeAdjust';
+import { ScopeAddDialog, ScopeEditDialog, ScopeHistory, ScopeRemoveDialog } from './project/ScopeAdjust';
 import { ProjectSummary } from './project/Summary';
 import { TaskViews, VIEWS, type View } from './project/TaskViews';
 import { UpdatesPanel } from './project/Updates';
@@ -165,6 +165,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
   const { data, error, loading, reload, setData } = useApi<ProjectDetail>(`projects/${id}`, { keep: true });
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeAiOpen, setScopeAiOpen] = useState(false);
+  const [scopeEditOpen, setScopeEditOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [scopeVersion, setScopeVersion] = useState(0);
@@ -611,6 +612,9 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
                   <button className="btn btn--outline btn--sm btn--ai" onClick={() => setScopeAiOpen(true)} title="Pídele a la IA que ajuste el texto del alcance y el plan">
                     ✦ Ajustar con IA
                   </button>
+                  <button className="btn btn--outline btn--sm" onClick={() => setScopeEditOpen(true)}>
+                    Editar…
+                  </button>
                   <button className="btn btn--outline btn--sm" onClick={() => setAddOpen(true)}>
                     Agregar adicional…
                   </button>
@@ -682,6 +686,17 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
         <ScopeAiDialog
           projectId={p.id}
           onClose={() => setScopeAiOpen(false)}
+          onDone={() => {
+            setScopeVersion((n) => n + 1);
+            reload();
+          }}
+        />
+      )}
+
+      {scopeEditOpen && (
+        <ScopeEditDialog
+          project={p}
+          onClose={() => setScopeEditOpen(false)}
           onDone={() => {
             setScopeVersion((n) => n + 1);
             reload();

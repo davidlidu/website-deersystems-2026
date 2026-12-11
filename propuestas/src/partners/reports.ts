@@ -185,7 +185,11 @@ function facts(project: db.Project, kind: Kind, from: string, to: string, withPa
     .map((s) =>
       s.kind === 'adicional'
         ? `${dateEs(dayOf(s.created_at))}: se agregó el adicional ${s.option_name}`
-        : `${dateEs(dayOf(s.created_at))}: se retiró ${s.option_name}${s.reason ? ` (${s.reason})` : ''}`,
+        : s.kind === 'ajuste'
+          ? `${dateEs(dayOf(s.created_at))}: se ajustó el alcance (${s.option_name})`
+          : s.kind === 'edicion'
+            ? `${dateEs(dayOf(s.created_at))}: se actualizó el alcance${s.reason ? ` (${s.reason})` : ''}`
+            : `${dateEs(dayOf(s.created_at))}: se retiró ${s.option_name}${s.reason ? ` (${s.reason})` : ''}`,
     );
 
   let payments: Facts['payments'] = null;
