@@ -54,7 +54,7 @@ const monday = (iso: string) => addDays(iso, -((new Date(`${iso}T12:00:00`).getD
 
 export function CalendarPage({ me }: { me: Me }) {
   const [all, setAll] = useState(false);
-  const { data, error, loading, setData, reload } = useApi<Data>(`deliveries${all ? '?all=1' : ''}`);
+  const { data, error, loading, setData, reload } = useApi<Data>(`deliveries${all ? '?all=1' : ''}`, { keep: true });
   const team = useApi<TeamMember[]>(me.role !== 'client' ? 'team' : null);
   const [focus, setFocus] = useState<Focus>('todo');
   const [legendOpen, setLegendOpen] = useState(false);
@@ -372,7 +372,10 @@ function MonthGrid({
     const m = new Map<string, Delivery[]>();
     for (const t of tasks) {
       const d = dayOf(t);
-      if (d) m.set(d, [...(m.get(d) ?? []), t]);
+      if (!d) continue;
+      const list = m.get(d);
+      if (list) list.push(t);
+      else m.set(d, [t]);
     }
     return m;
   }, [tasks]);

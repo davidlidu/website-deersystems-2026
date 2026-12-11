@@ -35,7 +35,7 @@ function highlight(text: string, q: string) {
 }
 
 function InvoicesTab() {
-  const { data, error, loading, reload } = useApi<InvoiceSummary[]>('invoices');
+  const { data, error, loading, reload } = useApi<InvoiceSummary[]>('invoices', { keep: true });
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'todas' | 'emitida' | 'pagada' | 'anulada'>('todas');
   const [range, setRange] = useState<DateRange>(emptyRange);
@@ -137,7 +137,7 @@ function InvoicesTab() {
 }
 
 function ReceiptsTab() {
-  const { data, error, loading, reload, setData } = useApi<Receipt[]>('receipts');
+  const { data, error, loading, reload, setData } = useApi<Receipt[]>('receipts', { keep: true });
   const [editing, setEditing] = useState<Receipt | 'new' | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());

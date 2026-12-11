@@ -162,7 +162,7 @@ function PlanPdfButton({ project, tasks, ownerName, staff }: { project: ProjectD
 }
 
 export function ProjectPage({ me, id }: { me: Me; id: number }) {
-  const { data, error, loading, reload, setData } = useApi<ProjectDetail>(`projects/${id}`);
+  const { data, error, loading, reload, setData } = useApi<ProjectDetail>(`projects/${id}`, { keep: true });
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeAiOpen, setScopeAiOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -638,7 +638,7 @@ export function ProjectPage({ me, id }: { me: Me; id: number }) {
                 )}
               </div>
             )}
-            {me.role === 'owner' && <RoundsField project={p} onSaved={reload} />}
+            {me.role === 'owner' && <RoundsField key={p.revisionRounds ?? 'conf'} project={p} onSaved={reload} />}
             {me.role !== 'client' && (
               <ProjectPeopleCard projectId={p.id} clientId={p.clientId} people={p.people ?? []} canEdit={me.role === 'owner'} onSaved={reload} />
             )}

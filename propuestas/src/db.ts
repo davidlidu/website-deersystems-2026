@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { DATA_DIR, SUPERADMIN_EMAIL } from './config.ts';
 
 export interface Proposal {
@@ -27,6 +27,23 @@ export interface User {
 
 mkdirSync(DATA_DIR, { recursive: true });
 export const db = new DatabaseSync(join(DATA_DIR, 'propuestas.sqlite'));
+
+/**
+ * Sentencias preparadas reutilizables: preparar el SQL en cada consulta costaba más que ejecutarla (en el calendario
+ * con miles de tareas era casi todo el tiempo). SQLite las vuelve a preparar solo si cambia el esquema. El tope evita
+ * crecer sin fin con SQL armado a mano (p. ej. listas de ids).
+ */
+const prepared = new Map<string, StatementSync>();
+const prepareRaw = db.prepare.bind(db);
+db.prepare = ((sql: string) => {
+  let st = prepared.get(sql);
+  if (!st) {
+    st = prepareRaw(sql);
+    if (prepared.size >= 1000) prepared.clear();
+    prepared.set(sql, st);
+  }
+  return st;
+}) as typeof db.prepare;
 db.exec(`
   PRAGMA journal_mode = WAL;
   -- Con WAL, NORMAL es seguro ante caídas del proceso y evita un fsync en cada escritura.

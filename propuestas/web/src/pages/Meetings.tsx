@@ -61,7 +61,7 @@ function MeetingRow({ m }: { m: Meeting }) {
 
 /** Bandeja de reuniones (solo administrador): lo que hay que revisar primero. */
 export function MeetingsPage() {
-  const { data, error, loading, reload, setData } = useApi<{ items: Meeting[]; sync: SyncState; settings: { importExternal: boolean } }>('meetings');
+  const { data, error, loading, reload, setData } = useApi<{ items: Meeting[]; sync: SyncState; settings: { importExternal: boolean } }>('meetings', { keep: true });
   const [scheduling, setScheduling] = useState(false);
   const [callKind, setCallKind] = useState<'proyecto' | 'cliente' | 'discovery' | 'proposal'>('proyecto');
   const { busy, run } = useAction();

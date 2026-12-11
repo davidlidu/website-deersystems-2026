@@ -198,8 +198,8 @@ function MyForms() {
 }
 
 function ClientHome({ me }: { me: Me }) {
-  const { data, error, loading, reload } = useApi<ProjectSummary[]>('projects');
-  if (loading) return <Loading />;
+  const { data, error, loading, reload } = useApi<ProjectSummary[]>('projects', { keep: true });
+  if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const current = data!.filter((p) => p.status !== 'finalizado');
   const history = data!.filter((p) => p.status === 'finalizado');
@@ -395,8 +395,8 @@ function Directory({ clients }: { clients: ClientRow[] }) {
 }
 
 function StaffHome({ me }: { me: Me }) {
-  const clients = useApi<ClientRow[]>('clients');
-  const projects = useApi<ProjectSummary[]>('projects');
+  const clients = useApi<ClientRow[]>('clients', { keep: true });
+  const projects = useApi<ProjectSummary[]>('projects', { keep: true });
   const { query } = useLocation();
   const view = query.get('vista') === 'directorio' ? 'directorio' : 'clientes';
   const [q, setQ] = useState('');
@@ -432,7 +432,7 @@ function StaffHome({ me }: { me: Me }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, list, filter, needle]);
 
-  if (clients.loading || projects.loading) return <Loading />;
+  if ((clients.loading && !clients.data) || (projects.loading && !projects.data)) return <Loading />;
   if (clients.error || projects.error) return <ErrorBox message={(clients.error ?? projects.error)!} onRetry={clients.reload} />;
 
   const count = (f: Filter) => all.filter((p) => inFilter(p, f)).length;
