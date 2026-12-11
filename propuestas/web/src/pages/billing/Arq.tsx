@@ -39,7 +39,7 @@ interface Overview {
 const num = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 2 });
 
 export function ArqBalance() {
-  const { data, setData } = useApi<Overview>('billing/arq');
+  const { data, setData } = useApi<Overview>('billing/arq', { keep: true });
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(today());
   // Escribes el monto en la moneda que elijas; el otro se calcula con la tasa (la TRM del día, editable). Si corriges

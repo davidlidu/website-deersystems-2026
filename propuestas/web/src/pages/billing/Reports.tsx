@@ -60,7 +60,7 @@ function exportCsv(list: InvoiceSummary[], range: { from: string; to: string }, 
 
 /** Reportes: las mismas cifras que SmartBilling (facturado, pagado, saldo, por mes y por cliente). */
 export function ReportsTab() {
-  const { data, error, loading, reload } = useApi<ReportData>('billing/report');
+  const { data, error, loading, reload } = useApi<ReportData>('billing/report', { keep: true });
   const [year, setYear] = useState(Number(today().slice(0, 4)));
   const [clientId, setClientId] = useState(0);
   const [hover, setHover] = useState<number | null>(null);

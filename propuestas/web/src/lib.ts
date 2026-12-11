@@ -477,6 +477,15 @@ export interface TeamMember {
  * y en el calendario se formatean miles de fechas por render.
  */
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
+const numberFormats = new Map<string, Intl.NumberFormat>();
+/** Igual que dateFormat, para números y dinero: en Facturación se formatean miles de montos por pantalla. */
+export function numberFormat(opts: Intl.NumberFormatOptions = {}, locale = 'es-CO'): Intl.NumberFormat {
+  const key = `${locale}|${JSON.stringify(opts)}`;
+  let f = numberFormats.get(key);
+  if (!f) numberFormats.set(key, (f = new Intl.NumberFormat(locale, opts)));
+  return f;
+}
+
 export function dateFormat(locale: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = `${locale}|${JSON.stringify(opts)}`;
   let f = dateFormats.get(key);
@@ -497,9 +506,9 @@ export function formatDateTime(iso: string | null | undefined): string {
 }
 
 export const usd = (n: number) =>
-  `US$ ${n.toLocaleString('es-CO', { minimumFractionDigits: n > 0 && n < 0.01 ? 4 : 2, maximumFractionDigits: n < 0.01 ? 4 : 2 })}`;
+  `US$ ${numberFormat({ minimumFractionDigits: n > 0 && n < 0.01 ? 4 : 2, maximumFractionDigits: n < 0.01 ? 4 : 2 }).format(n)}`;
 
-export const compact = (n: number) => n.toLocaleString('es-CO', { notation: 'compact', maximumFractionDigits: 1 });
+export const compact = (n: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(n);
 
 /** Hoy en Bogotá, como "YYYY-MM-DD". */
 let todayAt = 0;
@@ -606,7 +615,7 @@ export interface Payment {
 
 /** "USD 1.500" / "COP 3.200.000": sin decimales si no hacen falta. */
 export const money = (n: number, currency: Currency) =>
-  `${currency} ${n.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  `${currency} ${numberFormat({ minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n)}`;
 
 /** Pago en edición (aún sin guardar): los números como texto, tal como se escriben. */
 export type PaymentDraft = { label: string; percent: string; amount: string; currency: Currency; dueDate: string };
@@ -852,7 +861,22 @@ export function nexoTermsText(t: NexoTerms | null | undefined, liveAt?: string |
 }
 
 export const formatMoney = (n: number, currency: Currency = 'COP') =>
-  new Intl.NumberFormat('es-CO', { style: 'currency', currency, minimumFractionDigits: currency === 'USD' ? 2 : 0, maximumFractionDigits: currency === 'USD' ? 2 : 0 }).format(n || 0);
+  numberFormat({ style: 'currency', currency, minimumFractionDigits: currency === 'USD' ? 2 : 0, maximumFractionDigits: currency === 'USD' ? 2 : 0 }).format(n || 0);
+
+/**
+ * Listas largas por tandas: se pintan las primeras `page` filas y el resto con «Mostrar más». Pintar cientos de filas
+ * de una vez es lo que más tarda en pantallas como Facturación. Vuelve a la primera tanda cuando cambia la lista (filtros).
+ */
+export function usePaged<T>(list: T[], page = 150) {
+  const [count, setCount] = useState(page);
+  useEffect(() => setCount(page), [list, page]);
+  return {
+    visible: list.length > count ? list.slice(0, count) : list,
+    rest: Math.max(0, list.length - count),
+    more: () => setCount((c) => c + page * 2),
+    all: () => setCount(Infinity),
+  };
+}
 
 /** "dd/mm/aaaa", el formato de la cuenta de cobro. */
 export const docDate = (iso: string | null | undefined) => {
@@ -862,7 +886,7 @@ export const docDate = (iso: string | null | undefined) => {
 };
 
 export const formatTrm = (n: number | null | undefined) =>
-  n ? n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—';
+  n ? numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) : '—';
 
 /** ¿El HTML tiene texto? (un editor vacío deja "<br>" o "<p></p>"). */
 export const hasText = (html: string) => html.replace(/<[^>]+>|&nbsp;/g, '').trim().length > 0;
