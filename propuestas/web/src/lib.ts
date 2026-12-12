@@ -813,11 +813,56 @@ export function accountSummary(s: Statement) {
   const plan = s.plan;
   const byPlan = !!plan && (plan.total > 0 || plan.usdWithoutTrm > 0 || (plan.usdPaidWithoutTrm ?? 0) > 0) && plan.total >= s.totals.invoiced;
   const base = byPlan ? plan!.total : s.totals.invoiced;
-  const paid = byPlan ? Math.max(s.totals.paid, plan!.paid) : s.totals.paid;
+  // Lo de «Poner al día» no es un abono (no va en la lista de abonos ni al Gestor), pero esas cuentas de cobro ya están
+  // pagadas: cuenta como pagado, si no el saldo las seguiría cobrando.
+  const caughtUp = byPlan ? 0 : (s.totals.catchUp ?? 0);
+  const paid = byPlan ? Math.max(s.totals.paid, plan!.paid) : s.totals.paid + caughtUp;
   // Lo que está en dólares sin TRM no se puede sumar a los pesos: va aparte (si todo lo pendiente es en USD, se muestra en USD).
   const usdWithoutTrm = plan?.usdWithoutTrm ?? 0;
   const usdPaid = plan?.usdPaidWithoutTrm ?? 0;
-  return { byPlan, base, paid, balance: Math.round((base - paid) * 100) / 100, usdWithoutTrm, usdPaid, usdTotal: Math.round((usdWithoutTrm + usdPaid) * 100) / 100 };
+  // Vencido: con cuentas de cobro, las que pasaron su fecha límite y aún deben algo; con plan de pagos, las cuotas con
+  // fecha pasada. Siempre dice a qué se refiere (refs), para que no se confunda con el saldo.
+  const lateInvoices = byPlan
+    ? []
+    : s.invoices
+        .filter((i) => i.status !== 'anulada' && !i.paid && !!i.dueDate && i.dueDate < today())
+        .map((i) => ({ ref: i.number, due: Math.max(0, Math.round((i.totalCop - (i.applied ?? 0)) * 100) / 100) }))
+        .filter((i) => i.due >= 0.5);
+  const overdue = byPlan
+    ? {
+        kind: 'plan' as const,
+        count: plan?.overdue?.count ?? 0,
+        cop: plan?.overdue?.cop ?? 0,
+        usd: plan?.overdue?.usdWithoutTrm ?? 0,
+        refs: (plan?.upcoming ?? []).filter((u) => u.dueDate && u.dueDate < today()).map((u) => u.label),
+      }
+    : { kind: 'cuentas' as const, count: lateInvoices.length, cop: lateInvoices.reduce((n, i) => n + i.due, 0), usd: 0, refs: lateInvoices.map((i) => i.ref) };
+  const balance = Math.round((base - paid) * 100) / 100;
+  // Abonos que no se asignaron a ninguna cuenta de cobro bajan el saldo pero no la cuenta vencida: lo vencido nunca puede
+  // ser más que lo que se debe.
+  const coveredByUnassigned = overdue.kind === 'cuentas' && overdue.cop > Math.max(0, balance);
+  if (coveredByUnassigned) overdue.cop = Math.max(0, balance);
+  return {
+    byPlan,
+    base,
+    paid,
+    caughtUp,
+    balance,
+    usdWithoutTrm,
+    usdPaid,
+    usdTotal: Math.round((usdWithoutTrm + usdPaid) * 100) / 100,
+    overdue: { ...overdue, coveredByUnassigned },
+  };
+}
+
+/** «$ 3.225.000 en 2 cuentas de cobro vencidas (CC 506, 519)» o «… en 2 cuotas del plan con fecha pasada (Anticipo, Entrega 1)». */
+export function overdueText(o: ReturnType<typeof accountSummary>['overdue']): string {
+  if (!o.count) return '';
+  const amount = [o.cop ? formatMoney(o.cop) : '', o.usd ? formatMoney(o.usd, 'USD') : ''].filter(Boolean).join(' + ');
+  const what = o.kind === 'cuentas' ? (o.count === 1 ? 'cuenta de cobro vencida' : 'cuentas de cobro vencidas') : o.count === 1 ? 'cuota del plan con fecha pasada' : 'cuotas del plan con fecha pasada';
+  const refs = o.refs.length ? ` (${o.kind === 'cuentas' ? 'CC ' : ''}${o.refs.slice(0, 4).join(', ')}${o.refs.length > 4 ? '…' : ''})` : '';
+  if (!amount) return '';
+  return `${amount} en ${o.count} ${what}${refs}${o.coveredByUnassigned ? ', descontando abonos sin cuenta de cobro asignada' : ''}`;
 }
 
 /** Como en SmartBilling: "$ 2.500.000" en COP y "US$ 1.500,00" en USD. */

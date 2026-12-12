@@ -1789,7 +1789,10 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
     case 'GET receipts': {
       requireOwner(v);
       const f = filterBy(url);
-      const rows = sqlite.prepare(`SELECT * FROM receipts ${f.sql} ORDER BY date DESC, id DESC`).all(...f.args) as unknown as ReceiptRow[];
+      // Lo de «Poner al día» no son abonos (solo marcan cuentas como pagadas): no se listan aquí, para que no parezcan
+      // pagos dobles. Se ven en la cuenta de cobro y en el estado de cuenta del cliente.
+      const where = f.sql ? `${f.sql} AND catch_up = 0` : 'WHERE catch_up = 0';
+      const rows = sqlite.prepare(`SELECT * FROM receipts ${where} ORDER BY date DESC, id DESC`).all(...f.args) as unknown as ReceiptRow[];
       json(res, 200, rows.map(receiptView));
       return true;
     }
