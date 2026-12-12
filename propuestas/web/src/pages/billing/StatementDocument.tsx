@@ -34,10 +34,8 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
   const invoices = s.invoices.filter((i) => i.status !== 'anulada');
   const receipts = s.receipts.filter((r) => !r.catchUp);
   const upcoming = acc.byPlan ? (s.plan?.upcoming ?? []) : [];
-  // El mismo cálculo que el estado de cuenta en la app: lo marcado en «Poner al día» cuenta como pagado, pero no
-  // aparece como abono (se explica en una nota).
-  const { base, paid, balance, caughtUp } = acc;
-  const byInvoice = !acc.byPlan;
+  // El mismo cálculo que el estado de cuenta en la app: lo de «Poner al día» no suma (solo marca cuentas viejas).
+  const { base, paid, balance } = acc;
   const hasUsd = invoices.some((i) => i.currency === 'USD') || upcoming.some((u) => u.currency === 'USD');
   return (
     <div ref={ref} className="cc-doc st-doc">
@@ -97,11 +95,6 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
           {overdueText(acc.overdue) ? <span>Vencido: {overdueText(acc.overdue)}</span> : null}
         </div>
       </section>
-      {byInvoice && caughtUp > 0 && (
-        <p className="st-doc__note" data-pdf-break>
-          Lo pagado incluye {formatMoney(caughtUp)} de pagos anteriores ya conciliados, que no aparecen en «Abonos recibidos».
-        </p>
-      )}
       {acc.usdWithoutTrm > 0 && (
         <p className="st-doc__note" data-pdf-break>
           Además, {formatMoney(acc.usdWithoutTrm, 'USD')} pendientes en dólares, que se liquidan a la TRM del día del pago.

@@ -813,10 +813,10 @@ export function accountSummary(s: Statement) {
   const plan = s.plan;
   const byPlan = !!plan && (plan.total > 0 || plan.usdWithoutTrm > 0 || (plan.usdPaidWithoutTrm ?? 0) > 0) && plan.total >= s.totals.invoiced;
   const base = byPlan ? plan!.total : s.totals.invoiced;
-  // Lo de «Poner al día» no es un abono (no va en la lista de abonos ni al Gestor), pero esas cuentas de cobro ya están
-  // pagadas: cuenta como pagado, si no el saldo las seguiría cobrando.
-  const caughtUp = byPlan ? 0 : (s.totals.catchUp ?? 0);
-  const paid = byPlan ? Math.max(s.totals.paid, plan!.paid) : s.totals.paid + caughtUp;
+  // Lo de «Poner al día» solo marca como pagadas cuentas viejas (de antes de Partners) cuyo dinero ya está en los abonos
+  // reales: no suma al pago ni cambia el saldo.
+  const caughtUp = s.totals.catchUp ?? 0;
+  const paid = byPlan ? Math.max(s.totals.paid, plan!.paid) : s.totals.paid;
   // Lo que está en dólares sin TRM no se puede sumar a los pesos: va aparte (si todo lo pendiente es en USD, se muestra en USD).
   const usdWithoutTrm = plan?.usdWithoutTrm ?? 0;
   const usdPaid = plan?.usdPaidWithoutTrm ?? 0;
