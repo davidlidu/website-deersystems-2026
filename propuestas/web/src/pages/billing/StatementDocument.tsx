@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { accountSummary, docDate, formatMoney, today, useApi, type BillingProfile, type Statement } from '../../lib';
+import { accountSummary, docDate, formatMoney, overdueText, today, useApi, type BillingProfile, type Statement } from '../../lib';
 import { Loading, useToast } from '../../ui';
 import { downloadPdf } from './pdf';
 
@@ -34,15 +34,10 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
   const invoices = s.invoices.filter((i) => i.status !== 'anulada');
   const receipts = s.receipts.filter((r) => !r.catchUp);
   const upcoming = acc.byPlan ? (s.plan?.upcoming ?? []) : [];
-  // Con cuentas de cobro, el saldo es lo que le falta a cada una (así cuadra con la tabla). Lo marcado en «Poner al día»
-  // cuenta como pagado, pero no aparece como abono: se explica en una nota.
-  const states = invoices.map(invoiceState);
-  const caughtUp = s.receipts.filter((r) => r.catchUp).reduce((n, r) => n + r.amountCop, 0);
+  // El mismo cálculo que el estado de cuenta en la app: lo marcado en «Poner al día» cuenta como pagado, pero no
+  // aparece como abono (se explica en una nota).
+  const { base, paid, balance, caughtUp } = acc;
   const byInvoice = !acc.byPlan;
-  const base = acc.base;
-  const balance = byInvoice ? states.reduce((n, st) => n + st.due, 0) : acc.balance;
-  const paid = byInvoice ? Math.round((base - balance) * 100) / 100 : acc.paid;
-  const overdueCop = byInvoice ? states.filter((st) => st.tone === 'late').reduce((n, st) => n + st.due, 0) : (s.plan?.overdue?.cop ?? 0);
   const hasUsd = invoices.some((i) => i.currency === 'USD') || upcoming.some((u) => u.currency === 'USD');
   return (
     <div ref={ref} className="cc-doc st-doc">
@@ -99,7 +94,7 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
         <div className={balance > 0 ? 'is-due' : ''}>
           <small>{balance < 0 ? 'Saldo a favor' : 'Saldo pendiente'}</small>
           <strong>{formatMoney(Math.abs(balance))}</strong>
-          {overdueCop > 0 ? <span>Vencido: {formatMoney(overdueCop)}</span> : null}
+          {overdueText(acc.overdue) ? <span>Vencido: {overdueText(acc.overdue)}</span> : null}
         </div>
       </section>
       {byInvoice && caughtUp > 0 && (

@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
-import { accountSummary, api, docDate, formatDateTime, formatMoney, loadChunk, navigate, useApi, useLocation, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
+import { accountSummary, api, overdueText, docDate, formatDateTime, formatMoney, loadChunk, navigate, useApi, useLocation, type Me, type ProjectSummary, type Receipt, type Statement } from '../lib';
 import { daysLate, today } from '../lib';
 import { Empty, ErrorBox, Link, Loading, PageHead, SecretBox, useAction, useToast } from '../ui';
 import { InvoiceStatus } from './billing/InvoiceStatus';
@@ -250,11 +250,13 @@ function ClientStatement({ clientId, client }: { clientId: number; client: State
           {acc.byPlan && <span className="hint">Según el plan de pagos (facturado: {formatMoney(s.totals.invoiced)}).</span>}
         </div>
         <div className="kpi card">
-          <small>Abonado</small>
+          <small>{acc.caughtUp > 0 ? 'Pagado' : 'Abonado'}</small>
           <strong>{formatMoney(acc.paid)}</strong>
           {acc.usdPaid > 0 && <span className="hint">+ {formatMoney(acc.usdPaid, 'USD')} en dólares.</span>}
-          {(s.totals.catchUp ?? 0) > 0 && (
-            <span className="hint">No incluye {formatMoney(s.totals.catchUp!)} de «Poner al día»: solo marcan cuentas como pagadas.</span>
+          {acc.caughtUp > 0 && (
+            <span className="hint">
+              {formatMoney(acc.paid - acc.caughtUp)} en abonos + {formatMoney(acc.caughtUp)} de cuentas marcadas pagadas con «Poner al día» (no son abonos).
+            </span>
           )}
         </div>
         <div className="kpi card">
@@ -270,11 +272,16 @@ function ClientStatement({ clientId, client }: { clientId: number; client: State
               {acc.usdWithoutTrm > 0 && <span className="hint">+ {formatMoney(acc.usdWithoutTrm, 'USD')} sin TRM (fíjala en Pagos del proyecto).</span>}
             </>
           )}
-          {!!s.plan?.overdue?.count && (
-            <span className="hint hint--late">
-              Vencido: {s.plan.overdue.cop ? formatMoney(s.plan.overdue.cop) : ''}
-              {s.plan.overdue.cop && s.plan.overdue.usdWithoutTrm ? ' + ' : ''}
-              {s.plan.overdue.usdWithoutTrm ? formatMoney(s.plan.overdue.usdWithoutTrm, 'USD') : ''} ({s.plan.overdue.count} {s.plan.overdue.count === 1 ? 'pago' : 'pagos'})
+          {!!overdueText(acc.overdue) && (
+            <span
+              className="hint hint--late"
+              title={
+                acc.overdue.kind === 'cuentas'
+                  ? 'Parte del saldo que ya pasó su fecha límite de pago: cuentas de cobro vencidas que aún deben algo.'
+                  : 'Cuotas del plan de pagos cuya fecha ya pasó y siguen sin pagar (están en la lista de abajo).'
+              }
+            >
+              Vencido: {overdueText(acc.overdue)}
             </span>
           )}
         </div>
