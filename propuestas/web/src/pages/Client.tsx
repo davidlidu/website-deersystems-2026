@@ -7,6 +7,7 @@ import { useUngroup } from './billing/GroupBar';
 import { ReceiptDetail } from './billing/ReceiptDetail';
 import { ReceiptForm } from './billing/ReceiptForm';
 import { CatchUpBanner, CatchUpInvoices, useCatchUp } from './billing/CatchUp';
+import { StatementPdfDialog, type StatementClient } from './billing/StatementDocument';
 import { ProjectCard } from './Home';
 import { ClientPeople, type ClientAccount } from './ClientPeople';
 import { AskAi } from './ClientAsk';
@@ -158,9 +159,10 @@ function BillingData({ c, onSaved }: { c: ClientDetail; onSaved: () => void }) {
 }
 
 /** Estado de cuenta: cuentas de cobro, abonos y saldo (como el reporte por cliente de SmartBilling). */
-function ClientStatement({ clientId }: { clientId: number }) {
+function ClientStatement({ clientId, client }: { clientId: number; client: StatementClient }) {
   const { data, error, loading, reload } = useApi<Statement>(`clients/${clientId}/statement`);
   const [paying, setPaying] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Receipt | null>(null);
   const { ungroup } = useUngroup(() => reload());
@@ -181,6 +183,48 @@ function ClientStatement({ clientId }: { clientId: number }) {
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const s = data!;
   const acc = accountSummary(s);
+  // Lo de «Poner al día» no son abonos (solo marcan cuentas como pagadas): va aparte, para que no parezcan pagos dobles.
+  const receipts = s.receipts.filter((r) => !r.catchUp);
+  const caughtUp = s.receipts.filter((r) => r.catchUp);
+  const receiptRow = (r: Receipt) => (
+                <Fragment key={r.id}>
+                  <button
+                    type="button"
+                    className={`table__row pay-client is-clickable${openId === r.id ? ' is-open' : ''}`}
+                    aria-expanded={openId === r.id}
+                    title="Ver detalle del pago"
+                    onClick={() => setOpenId(openId === r.id ? null : r.id)}
+                  >
+                    <span className="mono">{docDate(r.date)}</span>
+                    <span className="mono">{formatMoney(r.amountCop)}</span>
+                    <span>{r.method}</span>
+                    <span>
+                      {(r.applications ?? []).length > 0 ? <small>CC {r.applications!.map((a) => a.number).join(', ')}</small> : null}
+                      {r.catchUp ? (
+                        <small className="sync sync--off">Puesta al día</small>
+                      ) : (
+                        r.sendToFinance === false && <small className="sync sync--off">No se envía</small>
+                      )}
+                    </span>
+                  </button>
+                  {openId === r.id && (
+                    <ReceiptDetail
+                      r={r}
+                      onUngroup={ungroup}
+                      onDelete={r.paymentId ? undefined : () => remove(r)}
+                      onEdit={
+                        r.paymentId
+                          ? undefined
+                          : () => {
+                              setPaying(false);
+                              setEditing(r);
+                              setTimeout(() => document.querySelector('.receipt-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
+                            }
+                      }
+                    />
+                  )}
+                </Fragment>
+  );
   return (
     <section className="section">
       <div className="section__head">
@@ -192,8 +236,12 @@ function ClientStatement({ clientId }: { clientId: number }) {
           <button className="btn btn--outline btn--sm" onClick={() => setPaying(!paying)}>
             {paying ? 'Cerrar' : '+ Abono'}
           </button>
+          <button className="btn btn--outline btn--sm" onClick={() => setPdfOpen(true)} title="Ver y descargar el estado de cuenta en PDF para enviárselo al cliente">
+            Estado de cuenta PDF
+          </button>
         </div>
       </div>
+      {pdfOpen && <StatementPdfDialog statement={s} client={client} onClose={() => setPdfOpen(false)} />}
       <div className="kpis">
         <div className="kpi card">
           <small>{acc.byPlan ? 'Valor de sus proyectos' : 'Facturado'}</small>
@@ -307,50 +355,19 @@ function ClientStatement({ clientId }: { clientId: number }) {
         </div>
         <div>
           <h3 className="subhead">Abonos</h3>
-          {s.receipts.length ? (
-            <div className="table card">
-              {s.receipts.map((r) => (
-                <Fragment key={r.id}>
-                  <button
-                    type="button"
-                    className={`table__row pay-client is-clickable${openId === r.id ? ' is-open' : ''}`}
-                    aria-expanded={openId === r.id}
-                    title="Ver detalle del pago"
-                    onClick={() => setOpenId(openId === r.id ? null : r.id)}
-                  >
-                    <span className="mono">{docDate(r.date)}</span>
-                    <span className="mono">{formatMoney(r.amountCop)}</span>
-                    <span>{r.method}</span>
-                    <span>
-                      {(r.applications ?? []).length > 0 ? <small>CC {r.applications!.map((a) => a.number).join(', ')}</small> : null}
-                      {r.catchUp ? (
-                        <small className="sync sync--off">Puesta al día</small>
-                      ) : (
-                        r.sendToFinance === false && <small className="sync sync--off">No se envía</small>
-                      )}
-                    </span>
-                  </button>
-                  {openId === r.id && (
-                    <ReceiptDetail
-                      r={r}
-                      onUngroup={ungroup}
-                      onDelete={r.paymentId ? undefined : () => remove(r)}
-                      onEdit={
-                        r.paymentId
-                          ? undefined
-                          : () => {
-                              setPaying(false);
-                              setEditing(r);
-                              setTimeout(() => document.querySelector('.receipt-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
-                            }
-                      }
-                    />
-                  )}
-                </Fragment>
-              ))}
-            </div>
+          {receipts.length ? (
+            <div className="table card">{receipts.map(receiptRow)}</div>
           ) : (
             <Empty>Sin abonos.</Empty>
+          )}
+          {caughtUp.length > 0 && (
+            <details className="catchup-list">
+              <summary>
+                {caughtUp.length === 1 ? '1 registro' : `${caughtUp.length} registros`} de «Poner al día» · {formatMoney(caughtUp.reduce((n, r) => n + r.amountCop, 0))}
+                <small> No son abonos: solo dejaron cuentas de cobro como pagadas. Ábrelos para deshacerlos.</small>
+              </summary>
+              <div className="table card">{caughtUp.map(receiptRow)}</div>
+            </details>
           )}
         </div>
       </div>
@@ -501,7 +518,12 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
       </section>
       {owner && <ClientForms clientId={c.id} />}
       {owner && c.account && <ClientPeople clientId={c.id} accounts={c.accounts} projects={c.projects} onChange={reload} />}
-      {owner && <ClientStatement clientId={c.id} />}
+      {owner && (
+        <ClientStatement
+          clientId={c.id}
+          client={{ name: c.name, docType: c.doc_type, docNumber: c.doc_number, address: c.address, city: c.city, phone: c.phone, email: c.email }}
+        />
+      )}
       {owner && <BillingData key={c.id} c={c} onSaved={reload} />}
       {owner && <NexoAgency clientId={c.id} clientName={c.name} />}
         </>

@@ -10942,3 +10942,123 @@ button.cp-stat:hover,
   border-top: 1px solid var(--hairline);
   font-size: 0.85rem;
 }
+
+/* Estado de cuenta en PDF (hoja A4 como la cuenta de cobro) */
+.st-modal {
+  width: min(900px, calc(100vw - 24px));
+  max-width: none;
+}
+
+.st-paper {
+  max-height: 70vh;
+  overflow: auto;
+  margin-top: 12px;
+}
+
+.st-doc__summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 22px 0 8px;
+}
+
+.st-doc__summary > div {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.st-doc__summary small {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.st-doc__summary strong {
+  font-size: 18px;
+  color: #0f172a;
+}
+
+.st-doc__summary span {
+  font-size: 11px;
+  color: #b42318;
+}
+
+.st-doc__summary > .is-due {
+  border-color: #0b5c6b;
+  background: #ecfeff;
+}
+
+.st-doc .st-doc__title {
+  margin: 24px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #0b5c6b;
+}
+
+.st-doc__table td small {
+  display: block;
+  font-size: 10px;
+  color: #64748b;
+}
+
+.st-doc .st-doc__note {
+  margin: 6px 0;
+  font-size: 12px;
+  color: #475569;
+}
+
+.st-doc__tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.st-doc__tag.is-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.st-doc__tag.is-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.st-doc__tag.is-late {
+  background: #fee2e2;
+  color: #b42318;
+}
+
+/* «Poner al día» en el estado de cuenta: aparte de los abonos */
+.catchup-list {
+  margin-top: 10px;
+}
+
+.catchup-list > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--mute);
+}
+
+.catchup-list > summary small {
+  display: block;
+  margin: 2px 0 6px 16px;
+}
+
+.cc-doc__items.st-doc__table {
+  table-layout: auto;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.cc-doc__items.st-doc__table > thead > tr > th {
+  width: auto;
+}

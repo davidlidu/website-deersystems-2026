@@ -429,7 +429,15 @@ export function InvoiceViewPage({ me, id }: { me: Me; id: number }) {
                   {r.appliedCop != null && r.appliedCop < r.amountCop - 0.5 && <small>de un abono de {formatMoney(r.amountCop)}</small>}
                 </span>
                 <span>{r.method}</span>
-                <span>{owner && r.sync === 'error' ? <span className="sync sync--error">⚠ Sin registrar en el Gestor</span> : null}</span>
+                <span>
+                  {owner && r.catchUp ? (
+                    <span className="sync sync--off" title="Registrado en «Poner al día»: no es un abono, solo dejó la cuenta como pagada">
+                      Puesta al día
+                    </span>
+                  ) : owner && r.sync === 'error' ? (
+                    <span className="sync sync--error">⚠ Sin registrar en el Gestor</span>
+                  ) : null}
+                </span>
               </div>
             ))}
           </div>
