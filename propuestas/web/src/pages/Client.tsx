@@ -250,12 +250,12 @@ function ClientStatement({ clientId, client }: { clientId: number; client: State
           {acc.byPlan && <span className="hint">Según el plan de pagos (facturado: {formatMoney(s.totals.invoiced)}).</span>}
         </div>
         <div className="kpi card">
-          <small>{acc.caughtUp > 0 ? 'Pagado' : 'Abonado'}</small>
+          <small>Abonado</small>
           <strong>{formatMoney(acc.paid)}</strong>
           {acc.usdPaid > 0 && <span className="hint">+ {formatMoney(acc.usdPaid, 'USD')} en dólares.</span>}
           {acc.caughtUp > 0 && (
             <span className="hint">
-              {formatMoney(acc.paid - acc.caughtUp)} en abonos + {formatMoney(acc.caughtUp)} de cuentas marcadas pagadas con «Poner al día» (no son abonos).
+              No incluye {formatMoney(acc.caughtUp)} de «Poner al día»: solo marcan cuentas viejas como pagadas, no son pagos nuevos.
             </span>
           )}
         </div>
