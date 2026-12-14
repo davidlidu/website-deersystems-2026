@@ -758,6 +758,43 @@ export async function meetTranscript(meetingCode: string, startIso: string): Pro
   return { state: 'ready', record: record.name, text: lines.join('\n'), docUrl: done.docsDestination?.exportUri ?? null };
 }
 
+/** Sin tildes, comillas ni signos, en minúsculas: para comparar el título de una reunión con el asunto de un correo. */
+const loose = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/**
+ * Las notas de «Tomar notas con Gemini». Meet no las entrega por su API, pero Gemini las manda por correo
+ * («Notas: “<título>”, 14 dic 2026», de gemini-notes@google.com) con el resumen, los detalles y los próximos pasos.
+ * Busca ese correo por el título de la reunión, desde el día de la reunión hasta dos días después.
+ */
+export async function geminiNotes(title: string, startIso: string): Promise<{ text: string; url: string } | null> {
+  const day = (d: number) => {
+    const t = new Date(new Date(startIso).getTime() + d * 86_400_000);
+    return `${t.getUTCFullYear()}/${t.getUTCMonth() + 1}/${t.getUTCDate()}`;
+  };
+  const ids = await inboxIds(`from:gemini-notes@google.com after:${day(-1)} before:${day(3)}`, 20);
+  const want = loose(title);
+  if (!want) return null;
+  for (const id of ids) {
+    const m = await inboxMessage(id);
+    const quoted = /[“"«](.+)[”"»]/.exec(m.subject)?.[1] ?? m.subject;
+    const got = loose(quoted);
+    if (!got || !(got === want || got.includes(want) || want.includes(got))) continue;
+    if (new Date(m.date).getTime() < new Date(startIso).getTime() - 3600_000) continue;
+    // Desde «Notas rápidas» (o «Resumen»/«Summary»): lo de antes es la cabecera del correo.
+    const start = m.text.search(/notas r[aá]pidas|^resumen|^summary/im);
+    const text = (start > 0 ? m.text.slice(start) : m.text).trim();
+    if (text.length < 80) continue;
+    return { text: `Notas de la reunión tomadas por Gemini (no es la transcripción literal):\n\n${text}`, url: `https://mail.google.com/mail/u/0/#all/${m.id}` };
+  }
+  return null;
+}
+
 // ───────── Drive: compartir por enlace, metadatos y Google Picker ─────────
 
 /**

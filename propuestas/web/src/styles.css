@@ -11062,3 +11062,42 @@ button.cp-stat:hover,
 .cc-doc__items.st-doc__table > thead > tr > th {
   width: auto;
 }
+
+/* Reuniones: las de hoy, arriba y resaltadas */
+.meeting-today .section__head h2 small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--mute);
+  margin-left: 8px;
+}
+.meeting-today__list {
+  border-color: color-mix(in srgb, var(--verde) 55%, transparent);
+  box-shadow: inset 3px 0 0 var(--verde);
+}
+.table__row--meeting.is-live {
+  background: color-mix(in srgb, var(--verde) 10%, transparent);
+}
+.meeting-today__when {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.meeting-today__when b {
+  font-size: 18px;
+  color: var(--ink);
+}
+.meeting-today__when small {
+  color: var(--mute);
+}
+.meeting-today__when small.is-live {
+  color: var(--verde);
+  font-weight: 600;
+}
+@media (min-width: 721px) {
+  .meeting-today__list .table__row--meeting {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 10rem;
+  }
+  .meeting-today__list .table__row--meeting > span:last-child {
+    text-align: right;
+  }
+}

@@ -67,7 +67,7 @@ interface Row {
   attendees: string;
   status: MeetingStatus;
   transcript: string | null;
-  transcript_source: 'meet' | 'manual' | 'drive' | null;
+  transcript_source: 'meet' | 'manual' | 'drive' | 'gemini' | null;
   transcript_url: string | null;
   summary: string;
   agreements: string;
@@ -930,6 +930,17 @@ async function doSync(): Promise<SyncState> {
         state.lastError = (err as Error).message;
       }
     }
+    // Las que quedaron sin transcripción en los últimos 2 días: el correo de notas de Gemini puede llegar tarde.
+    const missing = sqlite
+      .prepare("SELECT * FROM meetings WHERE status = 'sin_transcripcion' AND (transcript IS NULL OR transcript = '') AND end_at > ? ORDER BY end_at DESC LIMIT 6")
+      .all(new Date(Date.now() - 2 * 86_400_000).toISOString()) as unknown as Row[];
+    for (const m of missing) {
+      try {
+        if (await useGeminiNotes(m)) state.processed++;
+      } catch (err) {
+        state.lastError = (err as Error).message;
+      }
+    }
   } catch (err) {
     state.lastError = (err as Error).message;
   }
@@ -952,12 +963,26 @@ async function lookupTranscript(m: Row, manual = false): Promise<'ready' | 'pend
     await tryGenerate(get(m.id)!);
     return 'ready';
   }
+  // Sin transcripción de Meet: si se usó «Tomar notas con Gemini», sus notas llegan por correo.
+  // (Si Meet aún está generando la transcripción, se espera hasta una hora: es más completa que las notas.)
+  const late = Date.now() - new Date(m.end_at).getTime() > 3600_000;
+  if ((t.state === 'none' || late || manual) && (await useGeminiNotes(m))) return 'ready';
   if (t.state === 'none' && (manual || Date.now() - new Date(m.end_at).getTime() > 3 * 3600_000)) {
     update(m.id, { status: 'sin_transcripcion', error: t.reason ?? 'Meet no generó transcripción para esta reunión.' });
   } else if (t.state === 'pending' && manual) {
     update(m.id, { status: 'esperando', error: null });
   }
   return t.state;
+}
+
+/** Busca en Gmail las notas de Gemini de la reunión; si están, las usa como transcripción y genera el resumen. */
+async function useGeminiNotes(m: Row): Promise<boolean> {
+  if (!google.hasAnyScope('gmail.readonly')) return false;
+  const notes = await google.geminiNotes(m.title, m.start_at).catch(() => null);
+  if (!notes) return false;
+  update(m.id, { transcript: notes.text, transcript_source: 'gemini', transcript_url: notes.url, status: 'esperando', error: null });
+  await tryGenerate(get(m.id)!);
+  return true;
 }
 
 /**
