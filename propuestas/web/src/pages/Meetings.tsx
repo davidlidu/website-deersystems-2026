@@ -35,9 +35,24 @@ export function MeetingStatusPill({ status }: { status: MeetingStatus }) {
   return <span className={`mpill mpill--${status}`}>{MEETING_STATUS[status]}</span>;
 }
 
-function MeetingRow({ m }: { m: Meeting }) {
+/** Día de una fecha en Bogotá, AAAA-MM-DD. */
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+
+/** «En 25 min», «En curso», «Terminó hace 2 h»: para las reuniones de hoy. */
+function whenToday(m: Meeting, now: number): { text: string; live: boolean } {
+  const start = Date.parse(m.startAt);
+  const end = Date.parse(m.endAt || m.startAt);
+  const span = (ms: number) => (ms < 3600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : `${Math.round(ms / 3600_000)} h`);
+  if (now < start) return { text: `En ${span(start - now)}`, live: false };
+  if (now <= end) return { text: 'En curso', live: true };
+  return { text: `Terminó hace ${span(now - end)}`, live: false };
+}
+
+function MeetingRow({ m, now }: { m: Meeting; now?: number }) {
+  const today = now !== undefined;
+  const when = today ? whenToday(m, now) : null;
   return (
-    <Link to={`/reuniones/${m.id}`} className="table__row table__row--meeting">
+    <Link to={`/reuniones/${m.id}`} className={`table__row table__row--meeting${today ? ' is-today' : ''}${when?.live ? ' is-live' : ''}`}>
       <span>
         <strong>{m.title}</strong>
         <small>
@@ -51,7 +66,14 @@ function MeetingRow({ m }: { m: Meeting }) {
                 : ' · sin proyecto'}
         </small>
       </span>
-      <span className="mono">{formatMeetingTime(m.startAt)}</span>
+      {when ? (
+        <span className="mono meeting-today__when">
+          <b>{new Date(m.startAt).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' })}</b>
+          <small className={when.live ? 'is-live' : ''}>{when.text}</small>
+        </span>
+      ) : (
+        <span className="mono">{formatMeetingTime(m.startAt)}</span>
+      )}
       <span>
         <MeetingStatusPill status={m.status} />
       </span>
@@ -67,6 +89,12 @@ export function MeetingsPage() {
   const { busy, run } = useAction();
   const toast = useToast();
   const [showOld, setShowOld] = useState(false);
+  // Reloj para «En 25 min» / «En curso» de las reuniones de hoy.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
   // ?cliente=3: solo las reuniones de ese cliente (el breadcrumb de cada reunión lleva aquí).
   const { query } = useLocation();
   const clientFilter = Number(query.get('cliente')) || null;
@@ -89,11 +117,15 @@ export function MeetingsPage() {
       toast(state.lastError ? `Sincronizado con avisos: ${state.lastError}` : `Listo: ${state.found} reuniones con clientes, ${state.processed} procesadas.`, !!state.lastError);
     });
 
+  // Las de hoy van arriba, aparte, en el orden del día; no se repiten en los demás grupos.
+  const todayKey = dayOf(new Date().toISOString());
+  const todays = items.filter((m) => m.status !== 'descartada' && dayOf(m.startAt) === todayKey).sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const rest = items.filter((m) => !todays.includes(m));
   const groups: [string, Meeting[], string][] = [
-    ['Por revisar', items.filter((m) => m.status === 'borrador' || m.status === 'error'), 'Nada por revisar.'],
-    ['Próximas', items.filter((m) => m.status === 'programada').reverse(), 'No hay reuniones agendadas con clientes.'],
-    ['Esperando transcripción', items.filter((m) => m.status === 'esperando' || m.status === 'sin_transcripcion'), ''],
-    ['Enviadas', items.filter((m) => m.status === 'aprobada'), ''],
+    ['Por revisar', rest.filter((m) => m.status === 'borrador' || m.status === 'error'), 'Nada por revisar.'],
+    ['Próximas', rest.filter((m) => m.status === 'programada').reverse(), 'No hay reuniones agendadas con clientes.'],
+    ['Esperando transcripción', rest.filter((m) => m.status === 'esperando' || m.status === 'sin_transcripcion'), ''],
+    ['Enviadas', rest.filter((m) => m.status === 'aprobada'), ''],
   ];
   const discarded = items.filter((m) => m.status === 'descartada');
 
@@ -114,7 +146,7 @@ export function MeetingsPage() {
             {busy ? 'Sincronizando…' : 'Sincronizar ahora'}
           </button>
           <span className="hint">
-            {sync.lastRun ? `Última sincronización ${timeAgo(sync.lastRun)} · se repite cada 10 min` : 'Aún no se ha sincronizado.'}
+            {sync.lastRun ? `Última sincronización ${timeAgo(sync.lastRun)} · se repite cada 5 min` : 'Aún no se ha sincronizado.'}
           </span>
         </div>
         <label className="check">
@@ -192,6 +224,23 @@ export function MeetingsPage() {
         </div>
       )}
 
+      <section className="section meeting-today">
+        <div className="section__head">
+          <h2>
+            Hoy <small>{new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota', weekday: 'long', day: 'numeric', month: 'long' })}</small>
+          </h2>
+          <span className="mono">{todays.length}</span>
+        </div>
+        {todays.length ? (
+          <div className="table card meeting-today__list">
+            {todays.map((m) => (
+              <MeetingRow key={m.id} m={m} now={now} />
+            ))}
+          </div>
+        ) : (
+          <Empty>No tienes reuniones con clientes hoy.</Empty>
+        )}
+      </section>
       {groups.map(([title, list, empty]) =>
         list.length || empty ? (
           <section key={title} className="section">
@@ -380,7 +429,7 @@ export function MeetingReviewPage({ id }: { id: number }) {
       const r = await api<{ result: 'ready' | 'pending' | 'none'; meeting: Meeting }>('POST', `meetings/${m.id}/lookup`);
       setData(r.meeting);
       if (r.result === 'ready') toast('Transcripción encontrada: resumen generado.');
-      else if (r.result === 'pending') toast('Meet todavía está generando la transcripción. Se buscará sola cada 10 minutos.');
+      else if (r.result === 'pending') toast('Meet todavía está generando la transcripción. Se buscará sola cada 5 minutos.');
       else toast(r.meeting.error ?? 'Meet no tiene transcripción de esta reunión.', true);
     });
 
@@ -648,7 +697,7 @@ export function MeetingReviewPage({ id }: { id: number }) {
           {m.status === 'error' && m.error && <p className="alert">{m.error}</p>}
           {m.status === 'sin_transcripcion' && <p className="callout">{m.error ?? 'Meet no generó transcripción.'}</p>}
           {m.status === 'esperando' && !m.hasTranscript && (
-            <p className="hint">Se está esperando la transcripción de Meet (se busca sola cada 10 minutos).</p>
+            <p className="hint">Se está esperando la transcripción de Meet (se busca sola cada 5 minutos).</p>
           )}
           {!m.hasTranscript && (
             <div className="transcript-sources">
@@ -926,7 +975,7 @@ export function MeetingReviewPage({ id }: { id: number }) {
       {m.transcript && (
         <section className="section">
           <button className="linklike" onClick={() => setShowTranscript(!showTranscript)}>
-            {showTranscript ? 'Ocultar' : 'Ver'} transcripción ({m.transcriptSource === 'manual' ? 'pegada a mano' : m.transcriptSource === 'drive' ? 'importada de Drive' : 'de Meet'})
+            {showTranscript ? 'Ocultar' : 'Ver'} transcripción ({m.transcriptSource === 'manual' ? 'pegada a mano' : m.transcriptSource === 'drive' ? 'importada de Drive' : m.transcriptSource === 'gemini' ? 'notas de Gemini' : 'de Meet'})
           </button>
           {showTranscript && <pre className="transcript card">{m.transcript}</pre>}
         </section>

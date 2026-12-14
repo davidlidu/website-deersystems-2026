@@ -379,7 +379,7 @@ export interface Meeting {
   /** Formularios que la IA sugiere enviarle al cliente para aclarar o reunir información. */
   proposedForms?: { title: string; why: string; fields: { type: string; label: string; help: string; required: boolean; options: string[] }[] }[];
   hasTranscript?: boolean;
-  transcriptSource?: 'meet' | 'manual' | 'drive' | null;
+  transcriptSource?: 'meet' | 'manual' | 'drive' | 'gemini' | null;
   transcriptUrl?: string | null;
   transcript?: string | null;
   ai?: { provider: string; model: string; costUsd: number; latencyMs: number; fallbackReason?: string | null } | null;
