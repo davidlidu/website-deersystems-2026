@@ -977,10 +977,13 @@ async function lookupTranscript(m: Row, manual = false): Promise<'ready' | 'pend
 
 /** Busca en Gmail las notas de Gemini de la reunión; si están, las usa como transcripción y genera el resumen. */
 async function useGeminiNotes(m: Row): Promise<boolean> {
-  if (!google.hasAnyScope('gmail.readonly')) return false;
-  const notes = await google.geminiNotes(m.title, m.start_at).catch(() => null);
-  if (!notes) return false;
-  update(m.id, { transcript: notes.text, transcript_source: 'gemini', transcript_url: notes.url, status: 'esperando', error: null });
+  // 1) El documento de «Notas de Gemini» adjunto al evento: trae la transcripción completa (pestaña «Transcripción»).
+  // 2) Si no se puede leer, el correo de Gemini: su enlace al documento o, al menos, el texto de las notas.
+  const notes = google.hasAnyScope('gmail.readonly') ? await google.geminiNotes(m.title, m.start_at).catch(() => null) : null;
+  const doc = await google.meetingDoc(m.event_id, notes?.docIds ?? []).catch(() => null);
+  const found = doc ?? notes;
+  if (!found) return false;
+  update(m.id, { transcript: found.text, transcript_source: 'gemini', transcript_url: found.url, status: 'esperando', error: null });
   await tryGenerate(get(m.id)!);
   return true;
 }
