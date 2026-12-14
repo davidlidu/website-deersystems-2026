@@ -21,6 +21,8 @@ export const CONNECT_SCOPES = [
   'https://www.googleapis.com/auth/meetings.space.readonly',
   // Activar grabación y transcripción automáticas en las reuniones que crea la plataforma.
   'https://www.googleapis.com/auth/meetings.space.settings',
+  // Leer el documento de «Notas de Gemini» que Meet adjunta al evento (trae la pestaña «Transcripción»). Solo lectura.
+  'https://www.googleapis.com/auth/documents.readonly',
 ];
 
 export function authUrl(state: string, mode: 'login' | 'connect'): string {
@@ -269,6 +271,8 @@ export interface InboxMessage {
   labels: string[];
   /** Adjuntos del correo (sin descargar: se bajan con inboxAttachment). */
   attachments: InboxAttachment[];
+  /** Ids de los Google Docs enlazados en el correo (p. ej. las notas de Gemini). */
+  docIds: string[];
   /** Los demás del hilo (Para y CC del correo, sin el remitente ni tu cuenta): para responder a todos. */
   participants: { email: string; name: string }[];
 }
@@ -360,6 +364,7 @@ export async function inboxMessage(id: string): Promise<InboxMessage> {
     text: (plain || htmlToText(html)).trim().slice(0, 40_000),
     labels: m.labelIds ?? [],
     attachments,
+    docIds: [...new Set([...`${html}\n${plain}`.matchAll(/docs\.google\.com\/document\/d\/([\w-]{20,})/g)].map((x) => x[1]))],
     participants: (() => {
       const me = (getSetting<Connection>('google')?.email ?? '').toLowerCase();
       const seen = new Set([email, me]);
@@ -492,6 +497,8 @@ export interface CalendarEvent {
   attendees?: { email?: string; displayName?: string; responseStatus?: string; self?: boolean; organizer?: boolean }[];
   conferenceData?: { conferenceId?: string; conferenceSolution?: { key?: { type?: string } } };
   extendedProperties?: { private?: Record<string, string> };
+  /** Archivos adjuntos: Meet adjunta aquí las «Notas de Gemini» y la transcripción. */
+  attachments?: { fileId?: string; fileUrl?: string; title?: string; mimeType?: string }[];
 }
 
 /**
@@ -772,7 +779,7 @@ const loose = (s: string) =>
  * («Notas: “<título>”, 14 dic 2026», de gemini-notes@google.com) con el resumen, los detalles y los próximos pasos.
  * Busca ese correo por el título de la reunión, desde el día de la reunión hasta dos días después.
  */
-export async function geminiNotes(title: string, startIso: string): Promise<{ text: string; url: string } | null> {
+export async function geminiNotes(title: string, startIso: string): Promise<{ text: string; url: string; docIds: string[] } | null> {
   const day = (d: number) => {
     const t = new Date(new Date(startIso).getTime() + d * 86_400_000);
     return `${t.getUTCFullYear()}/${t.getUTCMonth() + 1}/${t.getUTCDate()}`;
@@ -790,7 +797,7 @@ export async function geminiNotes(title: string, startIso: string): Promise<{ te
     const start = m.text.search(/notas r[aá]pidas|^resumen|^summary/im);
     const text = (start > 0 ? m.text.slice(start) : m.text).trim();
     if (text.length < 80) continue;
-    return { text: `Notas de la reunión tomadas por Gemini (no es la transcripción literal):\n\n${text}`, url: `https://mail.google.com/mail/u/0/#all/${m.id}` };
+    return { text: `Notas de la reunión tomadas por Gemini (no es la transcripción literal):\n\n${text}`, url: `https://mail.google.com/mail/u/0/#all/${m.id}`, docIds: m.docIds };
   }
   return null;
 }
@@ -864,6 +871,30 @@ async function docTabsText(fileId: string): Promise<string | null> {
   return chosen
     .map((t) => `## ${t.tabProperties?.title ?? 'Documento'}\n${docsText(t.documentTab?.body?.content).trim()}`)
     .join('\n\n');
+}
+
+/**
+ * El documento de «Notas de Gemini» (o la transcripción) de una reunión, con todas sus pestañas: la «Transcripción»
+ * primero. Lo busca en los adjuntos del evento de Calendar y, si no, en los enlaces del correo de Gemini.
+ * Necesita el permiso de solo lectura de Documentos: sin él devuelve null.
+ */
+export async function meetingDoc(eventId: string | null, extraDocIds: string[] = []): Promise<{ text: string; url: string } | null> {
+  if (!hasAnyScope('documents.readonly')) return null;
+  const ids: string[] = [];
+  if (eventId) {
+    const ev = await calendarEvent(eventId).catch(() => null);
+    const docs = (ev?.attachments ?? []).filter((a) => a.fileId && a.mimeType === 'application/vnd.google-apps.document');
+    // Las notas de Gemini primero (traen resumen + transcripción); luego la transcripción sola.
+    const rank = (t = '') => (/gemini/i.test(t) ? 0 : /transcrip/i.test(t) ? 1 : 2);
+    docs.sort((a, b) => rank(a.title) - rank(b.title));
+    ids.push(...docs.map((a) => a.fileId!));
+  }
+  ids.push(...extraDocIds);
+  for (const id of [...new Set(ids)]) {
+    const text = await docTabsText(id).catch(() => null);
+    if (text && text.replace(/^## .*$/gm, '').trim().length > 200) return { text: text.slice(0, 400_000), url: `https://docs.google.com/document/d/${id}/edit` };
+  }
+  return null;
 }
 
 /** Texto de un archivo de Drive: un Google Doc (transcripción o notas de Gemini, con todas sus pestañas) o un archivo de texto. */
