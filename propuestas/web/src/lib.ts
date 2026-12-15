@@ -294,6 +294,10 @@ export interface Attachment {
   page: boolean;
   /** La página se abre sin iniciar sesión (anexa al correo de cierre). */
   publicPage?: boolean;
+  /** Se abre sin iniciar sesión con su enlace público. */
+  isPublic?: boolean;
+  /** El enlace público (solo lo recibe el administrador). */
+  publicUrl?: string | null;
 }
 
 export interface AppNotification {

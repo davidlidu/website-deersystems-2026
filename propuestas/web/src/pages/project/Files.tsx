@@ -49,6 +49,19 @@ const Icon = {
       <path d="M3 9h18M9.5 13.5 7.5 15l2 1.5M14.5 13.5l2 1.5-2 1.5" />
     </svg>
   ),
+  globe: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z" />
+    </svg>
+  ),
+  unlink: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 15 15 9" />
+      <path d="M11 6.5 12.6 5a4 4 0 0 1 5.7 5.7L16.8 12.2M7.2 11.8 5.7 13.3A4 4 0 0 0 11.4 19l1.6-1.5" />
+      <path d="M4 4l16 16" />
+    </svg>
+  ),
   drive: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
       <path d="M8.5 3h7l6 10.5-3.5 6h-12L2.5 13.5Z" />
@@ -57,7 +70,7 @@ const Icon = {
   ),
 };
 
-function FileRow({ a, onChange, onRemove }: { a: Attachment; onChange: (a: Attachment) => void; onRemove: (a: Attachment) => void }) {
+function FileRow({ a, onChange, onRemove, owner }: { a: Attachment; onChange: (a: Attachment) => void; onRemove: (a: Attachment) => void; owner?: boolean }) {
   const { busy, run } = useAction();
   const toast = useToast();
   const kind = kindOf(a);
@@ -76,8 +89,31 @@ function FileRow({ a, onChange, onRemove }: { a: Attachment; onChange: (a: Attac
     });
   };
 
+  const copy = (link: string) =>
+    navigator.clipboard.writeText(link).then(
+      () => toast('Enlace público copiado: se abre sin iniciar sesión.'),
+      () => toast('No se pudo copiar el enlace.', true),
+    );
+  const makePublic = () => {
+    if (a.isPublic && a.publicUrl) return void copy(a.publicUrl);
+    const msg = `¿Hacer público «${a.name}»? Cualquiera con el enlace podrá ${a.page ? 'abrir la página' : 'verlo y descargarlo'} sin iniciar sesión.${a.visibility === 'internal' ? ' También quedará compartido con el cliente.' : ''}`;
+    if (!confirm(msg)) return;
+    run(async () => {
+      const next = await api<Attachment>('POST', `attachments/${a.id}/public`);
+      onChange(next);
+      if (next.publicUrl) await copy(next.publicUrl);
+    });
+  };
+  const makePrivate = () => {
+    if (!confirm(`¿Quitar el enlace público de «${a.name}»? Quien lo tenga ya no podrá abrirlo; el cliente lo sigue viendo en el portal.`)) return;
+    run(async () => {
+      onChange(await api<Attachment>('DELETE', `attachments/${a.id}/public`));
+      toast('Enlace público quitado.');
+    });
+  };
+
   return (
-    <li className={`file${a.visibility === 'internal' ? ' is-internal' : ''}`}>
+    <li className={`file${a.visibility === 'internal' ? ' is-internal' : ''}${a.isPublic ? ' is-public' : ''}`}>
       <span className={`file__badge file__badge--${kind.tone}`} aria-hidden="true">
         {kind.label}
       </span>
@@ -93,6 +129,7 @@ function FileRow({ a, onChange, onRemove }: { a: Attachment; onChange: (a: Attac
         )}
         <span className="file__meta">
           {a.page && <span className="file__page-tag">{a.publicPage ? 'Página pública (sin iniciar sesión)' : 'Página para ver en el portal'} · </span>}
+          {!a.page && a.isPublic && <span className="file__page-tag">Público (sin iniciar sesión) · </span>}
           {a.size ? `${formatSize(a.size)} · ` : ''}
           {a.authorName} · <time title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</time>
           {a.linked && <span title="Enlazado desde tu Drive: quitarlo de aquí no lo borra de Drive"> · desde Drive</span>}
@@ -109,6 +146,21 @@ function FileRow({ a, onChange, onRemove }: { a: Attachment; onChange: (a: Attac
             {a.visibility === 'shared' ? 'Compartido' : 'Interno'}
           </button>
         ) : null}
+        {owner && (
+          <button
+            className={`vis-chip vis-chip--public${a.isPublic ? ' is-on' : ''}`}
+            disabled={busy}
+            onClick={makePublic}
+            title={a.isPublic ? 'Tiene enlace público. Clic para copiarlo.' : 'Crear un enlace que se abre sin iniciar sesión'}
+          >
+            {Icon.globe} {a.isPublic ? 'Copiar enlace' : 'Público'}
+          </button>
+        )}
+        {owner && a.isPublic && (
+          <button className="icon-btn" disabled={busy} onClick={makePrivate} title="Quitar el enlace público" aria-label={`Quitar el enlace público de ${a.name}`}>
+            {Icon.unlink}
+          </button>
+        )}
         {a.viewUrl && (
           <a className="icon-btn" href={a.viewUrl} target="_blank" rel="noopener" title={a.page ? 'Abrir la página' : 'Ver'} aria-label={`Ver ${a.name}`}>
             {Icon.eye}
@@ -311,7 +363,7 @@ export function FilesPanel({
       ) : data!.some((a) => filter === 'all' || a.visibility === filter) ? (
         <ul className="file-list">
           {data!.filter((a) => filter === 'all' || a.visibility === filter).map((a) => (
-            <FileRow key={a.id} a={a} onChange={(u) => setData(data!.map((x) => (x.id === u.id ? u : x)))} onRemove={remove} />
+            <FileRow key={a.id} a={a} onChange={(u) => setData(data!.map((x) => (x.id === u.id ? u : x)))} onRemove={remove} owner={owner} />
           ))}
         </ul>
       ) : (
