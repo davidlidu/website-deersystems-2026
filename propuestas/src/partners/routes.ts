@@ -37,7 +37,7 @@ import {
 } from './auth.ts';
 import { db as sqlite } from '../db.ts';
 import * as db from './db.ts';
-import { handleFiles, handlePage } from './files.ts';
+import { handleFiles, handlePage, handlePublicFile } from './files.ts';
 import { handleImages } from './images.ts';
 import { handleProposalMail, lastSend } from './proposalMail.ts';
 import { cancelUpcomingMeetings, handleMeetings, scheduleMeeting, syncSoon, upcomingMeetings } from './meetings.ts';
@@ -1593,6 +1593,8 @@ export async function handlePartners(req: IncomingMessage, res: ServerResponse, 
   if (path.startsWith('/api/public/forms/')) return handlePublicForms(req, res, url, PARTNERS_ORIGIN);
   // Documentos de la documentación del cliente con enlace público: sin iniciar sesión (el enlace es la llave).
   if (path.startsWith('/d/')) return handlePublicDoc(req, res, url);
+  // Archivos de un proyecto con enlace público (Documentación → Archivos → Público).
+  if (path.startsWith('/a/')) return handlePublicFile(req, res, url);
   // Abrir o descargar un documento sin sesión (un enlace copiado del portal): a entrar, y de vuelta al documento.
   if (req.method === 'GET' && /^\/api\/client-documents\/\d+\/(view|download)$/.test(path) && !viewer(req)) {
     res.writeHead(302, { Location: `/login?next=${encodeURIComponent(path)}` });

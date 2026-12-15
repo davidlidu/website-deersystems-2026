@@ -1113,12 +1113,24 @@ export interface AttachmentExtra {
   page_token: string | null;
   /** 1 = la página se abre sin iniciar sesión. */
   public_page: number;
+  /** Enlace público (/a/{token}) de un archivo de Drive: se abre sin iniciar sesión. */
+  share_token: string | null;
 }
 
 // Páginas HTML (con animaciones, etc.) que el servidor publica para que el cliente las vea en el portal.
 addColumn('attachments', 'page_token', 'TEXT');
 // 1 = la página se abre sin iniciar sesión (p. ej. un informe anexo al correo de cierre); el token la protege.
 addColumn('attachments', 'public_page', 'INTEGER NOT NULL DEFAULT 0');
+// Enlace público de un archivo (no página): /a/{token}, sin iniciar sesión; el token es la llave.
+addColumn('attachments', 'share_token', 'TEXT');
+
+export const getAttachmentByShareToken = (token: string) =>
+  one<Attachment & AttachmentExtra>('SELECT * FROM attachments WHERE share_token = ?', token);
+
+/** Activa o quita el enlace público de un archivo (página: public_page; archivo de Drive: share_token). */
+export function setAttachmentLink(id: number, on: boolean, token: string | null): void {
+  db.prepare('UPDATE attachments SET public_page = ?, share_token = ? WHERE id = ?').run(on ? 1 : 0, on ? token : null, id);
+}
 
 export const getAttachmentByPageToken = (token: string) =>
   one<Attachment & AttachmentExtra>('SELECT * FROM attachments WHERE page_token = ?', token);
@@ -1133,7 +1145,7 @@ export function updateAttachment(id: number, fields: Partial<{ visibility: 'shar
     if (value !== undefined) db.prepare(`UPDATE attachments SET ${col} = ? WHERE id = ?`).run(value, id);
   }
   // Si vuelve a ser interno, deja de abrirse sin sesión.
-  if (fields.visibility === 'internal') db.prepare('UPDATE attachments SET public_page = 0 WHERE id = ?').run(id);
+  if (fields.visibility === 'internal') db.prepare('UPDATE attachments SET public_page = 0, share_token = NULL WHERE id = ?').run(id);
 }
 
 export function setAttachmentPublic(id: number, value: boolean): void {

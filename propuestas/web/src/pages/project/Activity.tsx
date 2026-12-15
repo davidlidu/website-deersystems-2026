@@ -73,6 +73,8 @@ function describe(a: ActivityItem): string {
     case 'file_added':
       return `subió ${q(d.name)}${d.taskTitle ? ` en ${q(d.taskTitle)}` : ''}`;
     case 'file_visibility':
+      if (d.public === true) return `creó un enlace público para ${q(d.name)}`;
+      if (d.public === false) return `quitó el enlace público de ${q(d.name)}`;
       return d.visibility === 'shared' ? `compartió con el cliente ${q(d.name)}` : `volvió interno ${q(d.name)}`;
     case 'file_deleted':
       return `quitó el archivo ${q(d.name)}`;

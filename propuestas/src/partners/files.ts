@@ -65,7 +65,17 @@ function attachmentView(raw: db.Attachment, v: Viewer) {
     page: !!a.page_token,
     /** La página se abre sin iniciar sesión (anexa a un correo, p. ej. el de cierre). */
     publicPage: !!a.public_page,
+    /** Se abre sin iniciar sesión, con su enlace público. */
+    isPublic: a.page_token ? !!a.public_page : !!a.share_token,
+    /** El enlace público; solo lo ve el administrador. */
+    publicUrl: v.kind === 'owner' ? publicUrlOf(a) : null,
   };
+}
+
+/** Enlace que se abre sin iniciar sesión: la página en /paginas/{token}/ o el archivo en /a/{token}. */
+function publicUrlOf(a: Att): string | null {
+  if (a.page_token) return a.public_page ? PARTNERS_URL + pageUrl(a.page_token) : null;
+  return a.share_token ? `${PARTNERS_URL}/a/${a.share_token}` : null;
 }
 
 /** Activa o quita el acceso por enlace en Drive. Si Google lo rechaza (p. ej. política del dominio), queda registrado sin romper nada. */
@@ -302,6 +312,37 @@ export async function handleFiles(route: string, id: number, req: IncomingMessag
       return true;
     }
 
+    // Enlace público: activarlo (el archivo queda compartido con el cliente) o quitarlo. Quitarlo invalida el enlace enviado.
+    case 'POST attachments/:id/public':
+    case 'DELETE attachments/:id/public': {
+      if (v.kind !== 'owner') throw new HttpError(403, 'Solo el administrador puede publicar archivos.');
+      const a = db.getAttachment(id) as Att | undefined;
+      if (!a) throw new HttpError(404, 'El archivo no existe.');
+      const project = visibleProject(a.project_id, v);
+      const on = route.startsWith('POST');
+      if (on) {
+        if (a.visibility !== 'shared') {
+          db.updateAttachment(a.id, { visibility: 'shared' });
+          if (!isPage(a)) await syncSharing(a, true);
+        }
+        db.setAttachmentLink(a.id, true, a.page_token ? null : (a.share_token ?? randomBytes(24).toString('base64url')));
+      } else {
+        db.setAttachmentLink(a.id, false, null);
+      }
+      const me = actor(v);
+      db.logActivity({
+        projectId: project.id,
+        taskId: a.task_id,
+        actorKind: me.kind,
+        actorName: me.name,
+        type: 'file_visibility',
+        data: { name: a.name, visibility: 'shared', public: on },
+        internal: true,
+      });
+      json(res, 200, attachmentView(db.getAttachment(a.id)!, v));
+      return true;
+    }
+
     // Cambiar un archivo entre compartido e interno.
     case 'PATCH attachments/:id': {
       if (!isStaff(v)) throw new HttpError(403, 'No tienes permiso para esto.');
@@ -434,6 +475,40 @@ export async function handleFiles(route: string, id: number, req: IncomingMessag
     }
   }
   return false;
+}
+
+/**
+ * /a/{token}: un archivo del proyecto con enlace público, sin iniciar sesión (el enlace es la llave). PDF, imágenes y
+ * archivos de Google (como PDF) se abren en el navegador; lo demás, o con ?descargar, se descarga.
+ */
+export async function handlePublicFile(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Método no permitido.');
+  const token = url.pathname.slice('/a/'.length).split('/')[0];
+  const a = /^[\w-]{20,}$/.test(token) ? db.getAttachmentByShareToken(token) : undefined;
+  if (!a || a.visibility !== 'shared') throw new HttpError(404, 'El archivo no existe o el enlace ya no está activo.');
+  const native = google.isGoogleNative(a.mime);
+  let r: Response;
+  try {
+    r = native ? await google.exportPdf(a.drive_file_id) : await google.downloadFile(a.drive_file_id);
+  } catch (err) {
+    throw driveError(err);
+  }
+  const mime = native ? 'application/pdf' : a.mime;
+  const name = native ? `${a.name}.pdf` : a.name;
+  const inline = !url.searchParams.has('descargar') && INLINE.has(mime);
+  const length = r.headers.get('content-length');
+  res.writeHead(200, {
+    'Content-Type': inline ? mime : 'application/octet-stream',
+    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    ...(length ? { 'Content-Length': length } : {}),
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow, noarchive',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': 'sandbox',
+  });
+  if (req.method === 'HEAD' || !r.body) return void res.end();
+  Readable.fromWeb(r.body as import('node:stream/web').ReadableStream).pipe(res);
 }
 
 async function writePage(id: number, files: Map<string, Uint8Array>): Promise<void> {

@@ -11101,3 +11101,24 @@ button.cp-stat:hover,
     text-align: right;
   }
 }
+
+/* Archivos: enlace público (se abre sin iniciar sesión) */
+.vis-chip--public {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mute) !important;
+  background: transparent;
+}
+.vis-chip--public:hover {
+  color: var(--cian) !important;
+  border-color: rgba(0, 180, 216, 0.5) !important;
+}
+.vis-chip--public.is-on {
+  color: var(--cian) !important;
+  border-color: rgba(0, 180, 216, 0.55) !important;
+  background: rgba(0, 180, 216, 0.1) !important;
+}
+.file.is-public {
+  box-shadow: inset 3px 0 0 var(--cian);
+}
