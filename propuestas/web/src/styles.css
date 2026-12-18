@@ -11136,3 +11136,12 @@ button.cp-stat:hover,
   box-shadow: inset 3px 0 0 var(--cian);
 }
 .psum__more { margin: 10px 0 0; }
+
+/* Estado de cuenta en PDF: elegir el periodo (todo o un año) */
+.st-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+}

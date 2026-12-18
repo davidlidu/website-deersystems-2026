@@ -25,17 +25,30 @@ const invoiceState = (i: Statement['invoices'][number]) => {
  * Estado de cuenta del cliente, como documento (A4, siempre en blanco): saldo, cuentas de cobro con lo abonado a cada
  * una, pagos programados del plan, abonos recibidos y la forma de pago. Los de «Poner al día» no aparecen como abonos.
  */
-export const StatementDocument = forwardRef<HTMLDivElement, { statement: Statement; client: StatementClient; profile: BillingProfile }>(function StatementDocument(
-  { statement: s, client: c, profile },
+export const StatementDocument = forwardRef<HTMLDivElement, { statement: Statement; client: StatementClient; profile: BillingProfile; year?: number | null }>(function StatementDocument(
+  { statement: s, client: c, profile, year = null },
   ref,
 ) {
   const [logoOk, setLogoOk] = useState(true);
   const acc = accountSummary(s);
-  const invoices = s.invoices.filter((i) => i.status !== 'anulada');
-  const receipts = s.receipts.filter((r) => !r.catchUp);
-  const upcoming = acc.byPlan ? (s.plan?.upcoming ?? []) : [];
-  // El mismo cálculo que el estado de cuenta en la app: lo de «Poner al día» no suma (solo marca cuentas viejas).
-  const { base, paid, balance } = acc;
+  const inYear = (d: string | null | undefined) => year === null || (!!d && d.startsWith(`${year}-`));
+  const invoices = s.invoices.filter((i) => i.status !== 'anulada' && inYear(i.date));
+  const receipts = s.receipts.filter((r) => !r.catchUp && inYear(r.date));
+  const upcoming = acc.byPlan ? (s.plan?.upcoming ?? []).filter((u) => inYear(u.dueDate)) : [];
+  // Todo el historial: el mismo cálculo que el estado de cuenta en la app (lo de «Poner al día» no suma).
+  // Un año: lo facturado ese año, lo abonado ese año y lo que aún deben las cuentas de ese año.
+  const states = invoices.map(invoiceState);
+  const yearDue = states.reduce((n, st) => n + st.due, 0);
+  const yearLate = invoices.filter((_, k) => states[k].tone === 'late');
+  const base = year === null ? acc.base : invoices.reduce((n, i) => n + i.totalCop, 0);
+  const paid = year === null ? acc.paid : receipts.reduce((n, r) => n + r.amountCop, 0);
+  const balance = year === null ? acc.balance : Math.round(yearDue * 100) / 100;
+  const overdue =
+    year === null
+      ? overdueText(acc.overdue)
+      : yearLate.length
+        ? overdueText({ kind: 'cuentas', count: yearLate.length, cop: yearLate.reduce((n, i) => n + invoiceState(i).due, 0), usd: 0, refs: yearLate.map((i) => i.number), coveredByUnassigned: false })
+        : '';
   const hasUsd = invoices.some((i) => i.currency === 'USD') || upcoming.some((u) => u.currency === 'USD');
   return (
     <div ref={ref} className="cc-doc st-doc">
@@ -51,6 +64,9 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
           <h2>ESTADO DE CUENTA</h2>
           <p>
             <strong>Fecha de corte:</strong> {docDate(today())}
+          </p>
+          <p>
+            <strong>Periodo:</strong> {year === null ? 'Todo el historial' : `Año ${year}`}
           </p>
         </div>
       </header>
@@ -82,20 +98,25 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
 
       <section className="st-doc__summary" data-pdf-break>
         <div>
-          <small>{acc.byPlan ? 'Valor de los proyectos' : 'Total facturado'}</small>
+          <small>{year !== null ? `Facturado en ${year}` : acc.byPlan ? 'Valor de los proyectos' : 'Total facturado'}</small>
           <strong>{formatMoney(base)}</strong>
         </div>
         <div>
-          <small>Total pagado</small>
+          <small>{year !== null ? `Abonado en ${year}` : 'Total pagado'}</small>
           <strong>{formatMoney(paid)}</strong>
         </div>
         <div className={balance > 0 ? 'is-due' : ''}>
-          <small>{balance < 0 ? 'Saldo a favor' : 'Saldo pendiente'}</small>
+          <small>{year !== null ? `Pendiente de ${year}` : balance < 0 ? 'Saldo a favor' : 'Saldo pendiente'}</small>
           <strong>{formatMoney(Math.abs(balance))}</strong>
-          {overdueText(acc.overdue) ? <span>Vencido: {overdueText(acc.overdue)}</span> : null}
+          {overdue ? <span>Vencido: {overdue}</span> : null}
         </div>
       </section>
-      {acc.usdWithoutTrm > 0 && (
+      {year !== null && Math.abs(acc.balance - balance) >= 0.5 && (
+        <p className="st-doc__note" data-pdf-break>
+          {acc.balance < 0 ? 'Saldo a favor' : 'Saldo pendiente'} total del cliente a la fecha (todos los años): {formatMoney(Math.abs(acc.balance))}.
+        </p>
+      )}
+      {year === null && acc.usdWithoutTrm > 0 && (
         <p className="st-doc__note" data-pdf-break>
           Además, {formatMoney(acc.usdWithoutTrm, 'USD')} pendientes en dólares, que se liquidan a la TRM del día del pago.
         </p>
@@ -213,11 +234,11 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
         </table>
       ) : (
         <p className="st-doc__note" data-pdf-break>
-          Sin abonos registrados.
+          {year === null ? 'Sin abonos registrados.' : `Sin abonos en ${year}.`}
         </p>
       )}
 
-      {(profile.bankInfo || profile.qr || (hasUsd && profile.bankInfoUsd)) && (balance > 0 || acc.usdWithoutTrm > 0) && (
+      {(profile.bankInfo || profile.qr || (hasUsd && profile.bankInfoUsd)) && (acc.balance > 0 || acc.usdWithoutTrm > 0) && (
         <section className="cc-doc__pay" data-pdf-break="pay">
           <div className="cc-doc__pay-text">
             <h3>Forma de pago</h3>
@@ -235,7 +256,18 @@ export const StatementDocument = forwardRef<HTMLDivElement, { statement: Stateme
   );
 });
 
-export const statementPdfName = (client: string) => `Estado de cuenta ${client} ${today()}.pdf`.replace(/[\\/:*?"<>|]+/g, '-');
+export const statementPdfName = (client: string, year: number | null = null) =>
+  `Estado de cuenta ${client}${year !== null ? ` ${year}` : ''} ${today()}.pdf`.replace(/[\\/:*?"<>|]+/g, '-');
+
+/** Los años con movimiento (cuentas de cobro, abonos o pagos programados), del más reciente al más antiguo. */
+function statementYears(s: Statement): number[] {
+  const dates = [
+    ...s.invoices.filter((i) => i.status !== 'anulada').map((i) => i.date),
+    ...s.receipts.filter((r) => !r.catchUp).map((r) => r.date),
+    ...(s.plan?.upcoming ?? []).map((u) => u.dueDate),
+  ];
+  return [...new Set(dates.filter((d): d is string => !!d && /^\d{4}-/.test(d)).map((d) => Number(d.slice(0, 4))))].sort((a, b) => b - a);
+}
 
 /** Vista previa del estado de cuenta y su descarga en PDF. */
 export function StatementPdfDialog({ statement, client, onClose }: { statement: Statement; client: StatementClient; onClose: () => void }) {
@@ -245,6 +277,8 @@ export function StatementPdfDialog({ statement, client, onClose }: { statement: 
   const profile = useApi<BillingProfile>('billing/profile?images=url', { keep: true });
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [year, setYear] = useState<number | null>(null);
+  const years = statementYears(statement);
   const toast = useToast();
 
   useEffect(() => {
@@ -268,7 +302,7 @@ export function StatementPdfDialog({ statement, client, onClose }: { statement: 
     try {
       setZoom(1);
       await new Promise((r) => setTimeout(r, 60));
-      await downloadPdf(doc.current, statementPdfName(client.name));
+      await downloadPdf(doc.current, statementPdfName(client.name, year));
     } catch (err) {
       toast(`No se pudo generar el PDF: ${(err as Error).message}`, true);
     } finally {
@@ -300,10 +334,23 @@ export function StatementPdfDialog({ statement, client, onClose }: { statement: 
           </button>
           <span className="hint">Corte al {docDate(today())}. Lo de «Poner al día» no aparece como abono.</span>
         </div>
+        {years.length > 0 && (
+          <div className="st-period" role="group" aria-label="Periodo del estado de cuenta">
+            <span className="hint">Periodo:</span>
+            <button className={`chip${year === null ? ' is-active' : ''}`} aria-pressed={year === null} disabled={busy} onClick={() => setYear(null)}>
+              Todo el historial
+            </button>
+            {years.map((y) => (
+              <button key={y} className={`chip${year === y ? ' is-active' : ''}`} aria-pressed={year === y} disabled={busy} onClick={() => setYear(y)}>
+                {y}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="cc-paper st-paper" ref={paper}>
           {profile.data ? (
             <div style={{ zoom }}>
-              <StatementDocument ref={doc} statement={statement} client={client} profile={profile.data} />
+              <StatementDocument ref={doc} statement={statement} client={client} profile={profile.data} year={year} />
             </div>
           ) : (
             <Loading />
