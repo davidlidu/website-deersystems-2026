@@ -7108,6 +7108,8 @@ button.table__row {
   position: relative;
   display: grid;
   justify-items: center;
+  /* Arriba, siempre: un nombre de dos líneas no debe correr los demás pasos. */
+  align-content: start;
   flex: 1 0 120px;
   gap: 10px;
   text-align: center;
@@ -7149,8 +7151,14 @@ button.table__row {
   color: var(--azul);
 }
 
-.mission__step.is-current .mission__node {
+.mission__step.is-current .mission__node,
+.mission__step.is-started .mission__node {
   border: 0;
+}
+
+/* Empezada pero no es la actual: su anillo más tenue. */
+.mission__step.is-started .mission__ring-fg {
+  stroke: color-mix(in srgb, var(--cian) 55%, transparent);
 }
 
 .mission__ring {
@@ -7212,7 +7220,12 @@ button.table__row {
   color: var(--ink);
 }
 
-.mission__step.is-next .mission__label strong {
+.mission__step.is-current .mission__label small.mono {
+  color: var(--cian);
+}
+
+.mission__step.is-next .mission__label strong,
+.mission__step.is-started .mission__label strong {
   color: var(--body);
 }
 
@@ -11122,3 +11135,4 @@ button.cp-stat:hover,
 .file.is-public {
   box-shadow: inset 3px 0 0 var(--cian);
 }
+.psum__more { margin: 10px 0 0; }
