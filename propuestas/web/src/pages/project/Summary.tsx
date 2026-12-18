@@ -7,6 +7,8 @@ import { formatDate, isOverdue, STATUS, today, type ProjectDetail, type Task } f
 
 interface PhaseStat {
   id: number | null;
+  /** Número de la fase en el plan (1, 2, 3…); null = «Otras entregas», sin fase. */
+  num: number | null;
   name: string;
   done: number;
   total: number;
@@ -15,13 +17,14 @@ interface PhaseStat {
 
 function phaseStats(p: ProjectDetail): PhaseStat[] {
   const work = p.tasks.filter((t) => !t.isMeeting);
-  const stat = (id: number | null, name: string): PhaseStat => {
+  const stat = (id: number | null, num: number | null, name: string): PhaseStat => {
     const list = work.filter((t) => t.phaseId === id);
     const done = list.filter((t) => t.status === 'completada').length;
-    return { id, name, done, total: list.length, pct: list.length ? Math.round((done / list.length) * 100) : 0 };
+    return { id, num, name, done, total: list.length, pct: list.length ? Math.round((done / list.length) * 100) : 0 };
   };
-  const out = p.phases.map((ph) => stat(ph.id, ph.name)).filter((s) => s.total > 0);
-  const loose = stat(null, 'Otras entregas');
+  // El número es el del plan, aunque alguna fase no tenga entregables (y no se muestre).
+  const out = p.phases.map((ph, i) => stat(ph.id, i + 1, ph.name)).filter((s) => s.total > 0);
+  const loose = stat(null, null, 'Otras entregas');
   if (loose.total) out.push(loose);
   return out;
 }
@@ -60,20 +63,25 @@ function status(t: Task): { label: string; cls: string } {
 export function ProjectSummary({ project: p, onOpenTask }: { project: ProjectDetail; onOpenTask: (id: number) => void }) {
   const phases = phaseStats(p);
   if (!phases.length) return null;
-  const current = phases.findIndex((s) => s.done < s.total);
+  // La fase en curso: la primera del plan sin terminar («Otras entregas» no es una fase del plan: va al final).
+  const real = phases.filter((s) => s.num !== null);
+  const currentReal = real.find((s) => s.done < s.total) ?? null;
+  const current = currentReal ? phases.indexOf(currentReal) : phases.findIndex((s) => s.done < s.total);
   const finished = current === -1;
   const work = p.tasks.filter((t) => !t.isMeeting);
 
   // Lo último entregado y lo que viene (atrasado primero), para que se vea qué pasó y qué sigue.
+  // Lo pendiente manda (hasta 4 filas); lo entregado completa hasta 6.
+  const pending = work
+    .filter((t) => t.status !== 'completada' && t.dueDate)
+    .sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || a.dueDate!.localeCompare(b.dueDate!));
+  const next = pending.slice(0, 4);
   const recent = work
     .filter((t) => t.status === 'completada')
     .sort((a, b) => (b.completedAt ?? b.dueDate ?? '').localeCompare(a.completedAt ?? a.dueDate ?? ''))
-    .slice(0, 3);
-  const next = work
-    .filter((t) => t.status !== 'completada' && t.dueDate)
-    .sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || a.dueDate!.localeCompare(b.dueDate!))
-    .slice(0, 6 - recent.length);
+    .slice(0, 6 - next.length);
   const rows = [...next, ...recent];
+  const morePending = pending.length - next.length;
   const late = work.filter(isOverdue).length;
 
   return (
@@ -82,12 +90,18 @@ export function ProjectSummary({ project: p, onOpenTask }: { project: ProjectDet
         <p className="eyebrow">Recorrido del proyecto</p>
         <ol className="mission">
           {phases.map((s, i) => {
-            const state = s.done === s.total ? 'done' : i === current ? 'current' : 'next';
+            // Hecha, en curso o por empezar; las que ya llevan algo entregado (aunque no sean la actual) muestran su %.
+            const state = s.done === s.total ? 'done' : i === current ? 'current' : s.done > 0 ? 'started' : 'next';
             return (
               <li key={s.id ?? 'otras'} className={`mission__step is-${state}`}>
-                <span className="mission__node">{state === 'done' ? <Check /> : state === 'current' ? <Ring pct={s.pct} /> : <span className="mono">{i + 1}</span>}</span>
+                <span className="mission__node">
+                  {state === 'done' ? <Check /> : state === 'current' || state === 'started' ? <Ring pct={s.pct} /> : <span className="mono">{s.num ?? '+'}</span>}
+                </span>
                 <span className="mission__label">
-                  <small className="mono">{s.id === null ? 'Extra' : `Fase ${i + 1}`}</small>
+                  <small className="mono">
+                    {s.num === null ? 'Extra' : `Fase ${s.num}`}
+                    {state === 'current' ? ' · en curso' : ''}
+                  </small>
                   <strong>{s.name}</strong>
                   <small>
                     {s.done}/{s.total} entregados
@@ -147,13 +161,18 @@ export function ProjectSummary({ project: p, onOpenTask }: { project: ProjectDet
           ) : (
             <p className="hint">Todavía no hay entregas con fecha.</p>
           )}
+          {morePending > 0 && (
+            <p className="hint psum__more">
+              Y {morePending} pendiente{morePending === 1 ? '' : 's'} más en el plan de trabajo.
+            </p>
+          )}
         </section>
 
         <section className="card psum__bars" aria-label="Progreso por fase">
           <div className="psum__head">
             <p className="eyebrow">Progreso del proyecto</p>
             <span className="mono psum__phase">
-              {finished ? 'Completado' : `Fase ${current + 1}/${phases.length}`}
+              {finished ? 'Completado' : currentReal ? `Fase ${currentReal.num} de ${p.phases.length}` : 'Otras entregas'}
             </span>
           </div>
           <ul>
