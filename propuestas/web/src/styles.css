@@ -11145,3 +11145,25 @@ button.cp-stat:hover,
   gap: 8px;
   margin: 4px 0 10px;
 }
+
+/* Reuniones conversadas: las que se acordaron agendar en la reunión */
+.smeet {
+  align-items: flex-start;
+}
+.smeet__main {
+  flex: 1;
+  min-width: 0;
+}
+.smeet__when {
+  margin: 2px 0 4px;
+  color: var(--cian);
+  font-size: 0.8rem;
+}
+.smeet.is-done {
+  opacity: 0.75;
+}
+.smeet__form {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}

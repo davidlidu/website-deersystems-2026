@@ -101,17 +101,25 @@ function nextSlot(): string {
 
 /** Valores iniciales al agendar una reunión que ya está en el plan (tarea tipo reunión). */
 export interface SchedulePreset {
-  taskId: number;
+  /** La tarea tipo reunión del plan, si viene de ahí. */
+  taskId: number | null;
   title: string;
   date: string | null;
   phaseId: number | null;
   agenda: string;
+  /** Hora (HH:MM) y duración, si ya se conocen (p. ej. acordadas en otra reunión). */
+  time?: string | null;
+  duration?: number | null;
 }
 
 function Fields({ projectId, projectName, preset, onDone }: { projectId: number; projectName: string; preset?: SchedulePreset; onDone: (m: Meeting) => void }) {
   const { data, error, loading, reload } = useApi<Contacts>(`projects/${projectId}/contacts`);
   const [team, setTeam] = useState<Set<number>>(new Set());
-  const [slot, setSlot] = useState({ date: preset?.date && preset.date >= today() ? preset.date : today(), time: preset ? '10:00' : nextSlot(), duration: 45 });
+  const [slot, setSlot] = useState({
+    date: preset?.date && preset.date >= today() ? preset.date : today(),
+    time: preset?.time ?? (preset ? '10:00' : nextSlot()),
+    duration: preset?.duration ?? 45,
+  });
   const [blocked, setBlocked] = useState(true);
   const { busy, run } = useAction();
   const toast = useToast();

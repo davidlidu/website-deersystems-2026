@@ -1153,6 +1153,40 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       return json(res, 200, { ok: true });
     }
 
+    // Propuestas y cotizaciones del cliente (las ligadas a él o a sus proyectos), para verlas desde su portal.
+    // Llevan precios: solo quien ve la facturación.
+    case 'GET clients/:id/proposals': {
+      if (!seesMoney(v) || (v.kind === 'client' && v.clientId !== id)) throw new HttpError(403, 'No tienes acceso a las propuestas.');
+      if (!db.getClient(id)) throw new HttpError(404, 'El cliente no existe.');
+      const rows = sqlite
+        .prepare(
+          `SELECT * FROM proposals WHERE active = 1 AND (client_id = ? OR id IN (SELECT proposal_id FROM projects WHERE client_id = ? AND proposal_id IS NOT NULL))
+           ORDER BY updated_at DESC`,
+        )
+        .all(id, id) as unknown as Proposal[];
+      return json(
+        res,
+        200,
+        rows.map((p) => {
+          const projects = db.projectsForProposal(p.id).filter((pr) => pr.client_id === id);
+          const pending = openApprovals(p.id);
+          return {
+            id: p.id,
+            title: p.title || p.slug,
+            url: proposals.publicUrl(p.slug),
+            version: p.version,
+            createdAt: p.created_at,
+            updatedAt: p.updated_at,
+            // Aprobada (ya es proyecto), en proceso (el cliente la aprobó y se está creando el proyecto) o por decidir.
+            status: projects.length ? 'aprobada' : pending.length ? 'en_proceso' : 'por_decidir',
+            approvedOption: projects[0]?.approved_option ?? null,
+            approvedAt: projects[0]?.approved_at ?? null,
+            projects: projects.map((pr) => ({ id: pr.id, name: pr.name })),
+          };
+        }),
+      );
+    }
+
     // ── Propuestas y aprobación (solo administrador)
     case 'GET proposals':
       requireOwner(v);

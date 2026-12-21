@@ -197,6 +197,62 @@ function MyForms() {
   );
 }
 
+interface MyProposal {
+  id: number;
+  title: string;
+  url: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  status: 'aprobada' | 'en_proceso' | 'por_decidir';
+  approvedOption: string | null;
+  approvedAt: string | null;
+  projects: { id: number; name: string }[];
+}
+
+/** Las propuestas y cotizaciones que DeerSystems le hizo al cliente: las abre, y ve cuál aprobó y qué proyecto salió. */
+function MyProposals({ clientId }: { clientId: number }) {
+  const { data } = useApi<MyProposal[]>(`clients/${clientId}/proposals`, { keep: true });
+  if (!data?.length) return null;
+  const tag = {
+    aprobada: { label: 'Aprobada', cls: 'tag--activo' },
+    en_proceso: { label: 'Aprobada · en preparación', cls: 'tag--review' },
+    por_decidir: { label: 'Por decidir', cls: 'tag--warn' },
+  } as const;
+  return (
+    <section className="section" data-tour="my-proposals">
+      <div className="section__head">
+        <h2>Propuestas y cotizaciones</h2>
+        <span className="mono">{data.length}</span>
+      </div>
+      <div className="list">
+        {data.map((p) => (
+          <article key={p.id} className="item card myform">
+            <div>
+              <div className="item__title">
+                {p.title}
+                <span className={`tag ${tag[p.status].cls}`}>{tag[p.status].label}</span>
+              </div>
+              <div className="item__meta">
+                <span>{p.version > 1 ? `Versión ${p.version} · actualizada ${formatDate(p.updatedAt.slice(0, 10), false)}` : `Enviada ${formatDate(p.createdAt.slice(0, 10), false)}`}</span>
+                {p.approvedOption && <span>Opción aprobada: {p.approvedOption}</span>}
+                {p.projects.map((pr) => (
+                  <Link key={pr.id} to={`/proyectos/${pr.id}`}>
+                    Proyecto: {pr.name}
+                  </Link>
+                ))}
+              </div>
+            </div>
+            <a className="btn btn--outline btn--sm" href={p.url} target="_blank" rel="noopener">
+              {p.status === 'por_decidir' ? 'Ver y aprobar' : 'Ver propuesta'}
+            </a>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ClientHome({ me }: { me: Me }) {
   const { data, error, loading, reload } = useApi<ProjectSummary[]>('projects', { keep: true });
   if (loading && !data) return <Loading />;
@@ -222,6 +278,7 @@ function ClientHome({ me }: { me: Me }) {
       </section>
       <MyForms />
       {me.client && <ClientDocs client clientId={me.client.id} clientName={me.client.name} clientEmail={null} projects={data!} />}
+      {me.client && me.billing !== false && <MyProposals clientId={me.client.id} />}
       {me.client && me.billing !== false && <MyAccount clientId={me.client.id} />}
       {history.length > 0 && (
         <section className="section">
