@@ -53,6 +53,21 @@ interface ProposedChange {
   request: string;
 }
 
+/** Reunión que se acordó (o quedó por agendar) en la conversación: se agenda desde el resumen con un clic. */
+interface ProposedMeeting {
+  title: string;
+  /** AAAA-MM-DD y HH:MM (Colombia), si se dijeron. */
+  date: string | null;
+  time: string | null;
+  durationMinutes: number | null;
+  agenda: string;
+  /** Con quién: «cliente y equipo», «solo equipo»… tal como se habló. */
+  who: string;
+  /** Ya agendada desde aquí (id de la reunión) o descartada. */
+  scheduledId?: number | null;
+  dismissed?: boolean;
+}
+
 interface Row {
   id: number;
   event_id: string | null;
@@ -76,6 +91,7 @@ interface Row {
   proposed_changes: string;
   /** Formularios que la IA sugiere enviarle al cliente para aclarar o reunir información que quedó pendiente. */
   proposed_forms: string;
+  proposed_meetings: string;
   task_ids: string;
   /** Fase del proyecto a la que pertenece la reunión (null = fuera de las fases). */
   phase_id: number | null;
@@ -154,6 +170,7 @@ if (!(sqlite.prepare('PRAGMA table_info(meetings)').all() as { name: string }[])
   add('pending_attendees', 'TEXT');
   add('proposed_changes', "TEXT NOT NULL DEFAULT '[]'");
   add('proposed_forms', "TEXT NOT NULL DEFAULT '[]'");
+  add('proposed_meetings', "TEXT NOT NULL DEFAULT '[]'");
   add('client_proposal', 'TEXT');
 }
 
@@ -469,6 +486,7 @@ function view(m: Row, v: Viewer) {
           pendingAttendees: parse<string[]>(m.pending_attendees, []),
           proposedTasks: parse<ProposedTask[]>(m.proposed_tasks, []),
           proposedForms: parse<ProposedForm[]>(m.proposed_forms, []),
+          proposedMeetings: parse<ProposedMeeting[]>(m.proposed_meetings, []),
           proposedChanges: parse<ProposedChange[]>(m.proposed_changes, []).flatMap((c) => {
             const t = db.getTask(c.taskId);
             return t && t.project_id === m.project_id ? [{ ...c, title: t.title, status: t.status, round: t.revision_round ?? 0 }] : [];
@@ -682,7 +700,9 @@ async function generate(m: Row): Promise<void> {
   const attendees = parse<Attendee[]>(m.attendees, []);
   const date = new Date(m.start_at).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 
-  const { data, completion } = await completeJson<{ summary?: unknown; agreements?: unknown; tasks?: unknown; changes?: unknown; forms?: unknown }>({
+  const booked = bookedMeetings(m);
+
+  const { data, completion } = await completeJson<{ summary?: unknown; agreements?: unknown; tasks?: unknown; changes?: unknown; forms?: unknown; meetings?: unknown }>({
     profile: 'reuniones',
     purpose: 'reunion',
     system: SYSTEM,
@@ -695,6 +715,9 @@ ${open.map((t) => `- ${t.title} [${t.side}]`).join('\n') || '- ninguna'}
 
 Entregas al cliente que ya puede revisar (id, título, estado). Las tareas operativas internas no están aquí y no llevan ajustes:
 ${deliveries.map((t) => `- ${t.id}: ${t.title} [${t.status === 'completada' ? 'aprobada/completada' : 'en revisión'}${t.revision_round ? `, ${t.revision_round} rondas de ajustes` : ''}]`).join('\n') || '- ninguna'}
+
+Reuniones ya agendadas con este cliente (no las propongas de nuevo):
+${booked}
 
 Reunión: «${m.title}» del ${date}.
 Asistentes: ${attendees.map((a) => `${a.name || a.email} (${a.side === 'deersystems' ? 'DeerSystems' : a.side === 'cliente' ? 'cliente' : 'invitado'})`).join(', ') || 'sin datos'}
@@ -717,7 +740,8 @@ Devuelve:
         { "label": "pregunta concreta", "type": "texto | parrafo | email | telefono | numero | fecha | url | unica | multiple | lista | sino | escala | archivo", "help": "ayuda corta o vacío", "required": true, "options": ["solo para unica, multiple y lista"] }
       ]
     }
-  ]
+  ],
+  "meetings": [${MEETINGS_SHAPE}]
 }
 
 Reglas:
@@ -729,6 +753,7 @@ Reglas:
 - No incluyas comentarios internos ni opiniones sobre el cliente: este texto lo leerá el cliente.
 - "forms": formularios para enviarle al cliente cuando en la reunión quedó información por aclarar o por entregar que conviene recoger por escrito: datos, accesos, listados (productos, usuarios, sedes), decisiones con opciones, contenidos o archivos (logos, catálogos, documentos legales). Agrupa lo relacionado en un solo formulario; entre 3 y 15 preguntas cada uno, con el tipo que corresponda ("archivo" para pedir un archivo concreto, "unica" o "multiple" para elegir entre opciones que se mencionaron). Solo lo que se habló; si no quedó nada así pendiente, []. No repitas lo que ya va como tarea del cliente si basta con la tarea.
 - No pidas contraseñas en los formularios: para accesos, pide el usuario o que se comparta el acceso.
+${MEETINGS_RULES(date)}
 
 TRANSCRIPCIÓN:
 """
@@ -765,7 +790,9 @@ ${m.transcript.slice(0, 400_000)}
       }),
     }))
     .filter((f) => f.title && f.fields.length);
+  const meetings = keepScheduled(m, parseMeetings(data.meetings));
   update(m.id, {
+    proposed_meetings: JSON.stringify(meetings),
     proposed_forms: JSON.stringify(forms),
     proposed_changes: JSON.stringify(changes),
     summary: str(data.summary, 20_000),
@@ -779,9 +806,84 @@ ${m.transcript.slice(0, 400_000)}
     actor: null,
     projectId: m.project_id,
     title: `Resumen listo para revisar: «${m.title}»`,
-    body: `${tasks.length} tareas propuestas${changes.length ? ` · ${changes.length} ${changes.length === 1 ? 'entrega con ajustes' : 'entregas con ajustes'}` : ''}${forms.length ? ` · ${forms.length} ${forms.length === 1 ? 'formulario sugerido' : 'formularios sugeridos'}` : ''}`,
+    body: `${tasks.length} tareas propuestas${changes.length ? ` · ${changes.length} ${changes.length === 1 ? 'entrega con ajustes' : 'entregas con ajustes'}` : ''}${forms.length ? ` · ${forms.length} ${forms.length === 1 ? 'formulario sugerido' : 'formularios sugeridos'}` : ''}${meetings.length ? ` · ${meetings.length} ${meetings.length === 1 ? 'reunión por agendar' : 'reuniones por agendar'}` : ''}`,
     path: `/reuniones/${m.id}`,
   });
+}
+
+const MEETINGS_SHAPE = `
+    { "title": "título corto de la reunión (p. ej. «Revisión del tablero de renovaciones»)", "date": "YYYY-MM-DD o null", "time": "HH:MM (hora de Colombia, 24 h) o null", "durationMinutes": 45, "agenda": "temas a tratar, 1-3 frases", "who": "con quién: cliente y equipo, solo equipo, con el contador del cliente…" }
+  `;
+
+const MEETINGS_RULES = (date: string) =>
+  `- "meetings": las reuniones que se acordaron o quedaron por agendar en la conversación («nos vemos el jueves a las 3», «agendemos una revisión la otra semana», «hagamos una llamada con el contador»). Una por cada reunión distinta. Convierte las fechas relativas tomando como referencia el ${date}; si no se dijo día u hora, null. Si no se dijo duración, 45. No incluyas las que ya están agendadas (lista de arriba) ni esta misma reunión. Si no se habló de ninguna, [].`;
+
+/** Las reuniones ya agendadas con el cliente desde esta: para que la IA no las proponga otra vez. */
+function bookedMeetings(m: Row): string {
+  if (!m.client_id) return '- ninguna';
+  const rows = sqlite
+    .prepare("SELECT title, start_at FROM meetings WHERE client_id = ? AND id != ? AND start_at > ? AND status != 'descartada' ORDER BY start_at LIMIT 20")
+    .all(m.client_id, m.id, m.start_at) as { title: string; start_at: string }[];
+  return (
+    rows.map((r) => `- ${r.title} · ${new Date(r.start_at).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' })}`).join('\n') ||
+    '- ninguna'
+  );
+}
+
+function parseMeetings(raw: unknown): ProposedMeeting[] {
+  return (Array.isArray(raw) ? raw : [])
+    .slice(0, 8)
+    .map((x: Record<string, unknown>) => {
+      const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x?.time ?? '')) ? String(x.time) : null;
+      const minutes = Number(x?.durationMinutes);
+      return {
+        title: str(x?.title, 200),
+        date: optDate(x?.date) ?? null,
+        time,
+        durationMinutes: Number.isFinite(minutes) && minutes >= 15 && minutes <= 480 ? Math.round(minutes / 15) * 15 : 45,
+        agenda: str(x?.agenda, 1000),
+        who: str(x?.who, 200),
+      };
+    })
+    .filter((x) => x.title);
+}
+
+/** Al volver a generar, lo ya agendado desde aquí se conserva (con su enlace a la reunión). */
+function keepScheduled(m: Row, fresh: ProposedMeeting[]): ProposedMeeting[] {
+  const done = parse<ProposedMeeting[]>(m.proposed_meetings, []).filter((x) => x.scheduledId);
+  const key = (x: ProposedMeeting) => `${x.title.toLowerCase()}|${x.date ?? ''}`;
+  const seen = new Set(done.map(key));
+  return [...done, ...fresh.filter((x) => !seen.has(key(x)))];
+}
+
+/** Solo las reuniones conversadas, sin tocar el resumen ni las tareas: sirve también para reuniones ya enviadas. */
+async function scanMeetings(m: Row): Promise<ProposedMeeting[]> {
+  if (!m.transcript) throw new AiError('La reunión no tiene transcripción.');
+  const date = new Date(m.start_at).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  const { data } = await completeJson<{ meetings?: unknown }>({
+    profile: 'reuniones',
+    purpose: 'reunion',
+    system: SYSTEM,
+    maxOutputTokens: 2048,
+    prompt: `Reunión: «${m.title}» del ${date}.
+
+Reuniones ya agendadas con este cliente (no las propongas de nuevo):
+${bookedMeetings(m)}
+
+Devuelve solo:
+{ "meetings": [${MEETINGS_SHAPE}] }
+
+Reglas:
+${MEETINGS_RULES(date)}
+
+TRANSCRIPCIÓN:
+"""
+${m.transcript.slice(0, 400_000)}
+"""`,
+  });
+  const meetings = keepScheduled(m, parseMeetings(data.meetings));
+  update(m.id, { proposed_meetings: JSON.stringify(meetings) });
+  return meetings;
 }
 
 async function tryGenerate(m: Row): Promise<void> {
@@ -1872,6 +1974,35 @@ ${context}
       const fresh = get(m.id)!;
       if (!fresh.transcript) throw new HttpError(400, 'Primero pega la transcripción.');
       await tryGenerate(fresh);
+      json(res, 200, view(get(m.id)!, v));
+      return true;
+    }
+
+    // Volver a buscar en la transcripción las reuniones que se acordaron (también en reuniones ya enviadas).
+    case 'POST meetings/:id/scan-meetings': {
+      requireOwner(v);
+      const m = visible(id, v);
+      try {
+        await scanMeetings(m);
+      } catch (err) {
+        throw new HttpError(err instanceof AiError ? 400 : 502, (err as Error).message);
+      }
+      json(res, 200, view(get(m.id)!, v));
+      return true;
+    }
+
+    // Marcar una reunión sugerida como agendada (con el id de la nueva) o descartarla.
+    case 'POST meetings/:id/suggested-meeting': {
+      requireOwner(v);
+      const m = visible(id, v);
+      const body = await readJson(req);
+      const list = parse<ProposedMeeting[]>(m.proposed_meetings, []);
+      const i = Number(body.index);
+      if (!Number.isInteger(i) || !list[i]) throw new HttpError(400, 'La reunión sugerida no existe.');
+      if (typeof body.dismiss === 'boolean') list[i].dismissed = body.dismiss;
+      const scheduled = Number(body.scheduledId);
+      if (scheduled && get(scheduled)) list[i].scheduledId = scheduled;
+      update(m.id, { proposed_meetings: JSON.stringify(list) });
       json(res, 200, view(get(m.id)!, v));
       return true;
     }

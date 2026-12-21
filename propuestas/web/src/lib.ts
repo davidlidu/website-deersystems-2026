@@ -382,6 +382,17 @@ export interface Meeting {
   proposedChanges?: { taskId: number; request: string; title: string; status: TaskStatus; round: number }[];
   /** Formularios que la IA sugiere enviarle al cliente para aclarar o reunir información. */
   proposedForms?: { title: string; why: string; fields: { type: string; label: string; help: string; required: boolean; options: string[] }[] }[];
+  /** Reuniones que se acordaron en la conversación, para agendarlas desde el resumen. */
+  proposedMeetings?: {
+    title: string;
+    date: string | null;
+    time: string | null;
+    durationMinutes: number | null;
+    agenda: string;
+    who: string;
+    scheduledId?: number | null;
+    dismissed?: boolean;
+  }[];
   hasTranscript?: boolean;
   transcriptSource?: 'meet' | 'manual' | 'drive' | 'gemini' | null;
   transcriptUrl?: string | null;

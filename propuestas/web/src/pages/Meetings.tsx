@@ -22,7 +22,7 @@ import { ClientsTabs } from './Home';
 import { pickFromDrive } from '../picker';
 import { ProposalSend, SalesCallForm } from './SalesCall';
 import { ScheduleButton, ScheduledMails } from '../Schedule';
-import { EditMeeting, ScheduleMeeting } from './project/Schedule';
+import { EditMeeting, ScheduleFromTask, ScheduleMeeting } from './project/Schedule';
 
 interface SyncState {
   lastRun: string | null;
@@ -669,6 +669,8 @@ export function MeetingReviewPage({ id }: { id: number }) {
 
       {!!m.proposedForms?.length && <SuggestedForms forms={m.proposedForms} />}
 
+      {m.hasTranscript && !sales && <SuggestedMeetings meeting={m} onChange={setData} />}
+
       {m.status === 'aprobada' && (
         <section className="section section--flush">
           <div className="card prose">
@@ -981,6 +983,103 @@ export function MeetingReviewPage({ id }: { id: number }) {
         </section>
       )}
     </>
+  );
+}
+
+/** «jue, 8 de ene · 3:00 p. m. · 45 min» de una reunión sugerida. */
+function suggestedWhen(x: NonNullable<Meeting['proposedMeetings']>[number]): string {
+  const day = x.date ? new Date(`${x.date}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Sin fecha definida';
+  const hour = x.time ? new Date(`2000-01-01T${x.time}:00`).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }) : '';
+  return [day, hour, x.durationMinutes ? `${x.durationMinutes} min` : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * Reuniones que se acordaron en la conversación («nos vemos el jueves», «agendemos una revisión»): se agendan con un
+ * clic, con la fecha, la hora y la agenda que se dijeron. «Buscar de nuevo» relee la transcripción solo para esto, sin
+ * tocar el resumen ni las tareas (sirve también en reuniones ya enviadas).
+ */
+function SuggestedMeetings({ meeting: m, onChange }: { meeting: Meeting; onChange: (m: Meeting) => void }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const { busy, run } = useAction();
+  const toast = useToast();
+  const list = m.proposedMeetings ?? [];
+  const visible = list.map((x, i) => ({ x, i })).filter(({ x }) => !x.dismissed);
+  const hidden = list.length - visible.length;
+
+  const scan = () =>
+    run(async () => {
+      const next = await api<Meeting>('POST', `meetings/${m.id}/scan-meetings`);
+      onChange(next);
+      const n = (next.proposedMeetings ?? []).filter((x) => !x.dismissed && !x.scheduledId).length;
+      toast(n ? `${n === 1 ? 'Se encontró 1 reunión' : `Se encontraron ${n} reuniones`} por agendar.` : 'No se habló de agendar otras reuniones.');
+    });
+  const mark = (index: number, body: { dismiss?: boolean; scheduledId?: number }) =>
+    run(async () => onChange(await api<Meeting>('POST', `meetings/${m.id}/suggested-meeting`, { index, ...body })));
+
+  return (
+    <section className="section">
+      <div className="section__head">
+        <h2>Reuniones conversadas</h2>
+        <button className="btn btn--outline btn--sm" disabled={busy} onClick={scan}>
+          {busy && open === null ? 'Buscando…' : list.length ? 'Buscar de nuevo' : 'Buscar reuniones acordadas'}
+        </button>
+      </div>
+      <p className="hint">
+        {list.length
+          ? 'Lo que se acordó agendar en esta reunión. Revísalo y agéndalo: se crea en tu Calendar con Meet y se envían las invitaciones.'
+          : 'Busca en la transcripción las reuniones que se acordaron (fechas, horas y temas) para agendarlas desde aquí.'}
+      </p>
+      {visible.length > 0 && (
+        <div className="list">
+          {visible.map(({ x, i }) => (
+            <article key={i} className={`item card smeet${x.scheduledId ? ' is-done' : ''}`}>
+              <div className="smeet__main">
+                <div className="item__title">{x.title}</div>
+                <p className="mono smeet__when">{suggestedWhen(x)}</p>
+                {x.who && <p className="hint">Con: {x.who}</p>}
+                {x.agenda && <p className="hint">{x.agenda}</p>}
+                {open === i && m.projectId && (
+                  <div className="smeet__form">
+                    <ScheduleFromTask
+                      projectId={m.projectId}
+                      projectName={m.projectName ?? ''}
+                      preset={{ taskId: null, title: x.title, date: x.date, phaseId: null, agenda: x.agenda, time: x.time, duration: x.durationMinutes }}
+                      onDone={(created) => {
+                        setOpen(null);
+                        mark(i, { scheduledId: created.id });
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="item__actions">
+                {x.scheduledId ? (
+                  <Link className="btn btn--outline btn--sm" to={`/reuniones/${x.scheduledId}`}>
+                    ✓ Agendada · ver
+                  </Link>
+                ) : m.projectId ? (
+                  <>
+                    <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => setOpen(open === i ? null : i)}>
+                      {open === i ? 'Cerrar' : 'Agendar'}
+                    </button>
+                    <button className="btn btn--outline btn--sm" disabled={busy} onClick={() => mark(i, { dismiss: true })}>
+                      Descartar
+                    </button>
+                  </>
+                ) : (
+                  <span className="hint">Asigna un proyecto a esta reunión para agendarla desde aquí.</span>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+      {hidden > 0 && (
+        <button className="linklike" disabled={busy} onClick={() => list.forEach((x, i) => x.dismissed && mark(i, { dismiss: false }))}>
+          Ver {hidden === 1 ? 'la descartada' : `las ${hidden} descartadas`}
+        </button>
+      )}
+    </section>
   );
 }
 
