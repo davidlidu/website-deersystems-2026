@@ -11167,3 +11167,43 @@ button.cp-stat:hover,
   padding-top: 12px;
   border-top: 1px solid var(--hairline);
 }
+
+/* Grabación y transcripción de una reunión (portal del cliente y detalle) */
+.mmedia {
+  margin: 12px 0;
+}
+.mmedia__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.mmedia__share {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--mute);
+}
+.mmedia__video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: #000;
+}
+.mmedia__transcript {
+  margin-top: 12px;
+  padding: 12px;
+}
+.mmedia__lines {
+  max-height: 420px;
+  overflow-y: auto;
+  margin-top: 10px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.mmedia__lines p {
+  margin: 0 0 8px;
+}

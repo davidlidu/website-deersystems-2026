@@ -24,6 +24,7 @@ import {
 } from "../../ui";
 import { MeetingStatusPill } from "../Meetings";
 import { EditMeeting, ScheduleMeeting } from "./Schedule";
+import { MeetingMedia } from "../../MeetingMedia";
 
 /** Agrupa las reuniones por fase del proyecto; las que no tienen fase quedan aparte, al final. */
 function byPhase(list: Meeting[], phases: { id: number; name: string }[]) {
@@ -370,6 +371,7 @@ export function ProjectMeetings({
                   </div>
                 </header>
                 <Markdown text={m.summary ?? ""} />
+                <MeetingMedia meeting={m} owner={owner} onChange={replace} />
                 {!!m.agreements?.length && (
                   <>
                     <h4>Acuerdos</h4>

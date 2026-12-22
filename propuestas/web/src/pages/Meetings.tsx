@@ -23,6 +23,7 @@ import { pickFromDrive } from '../picker';
 import { ProposalSend, SalesCallForm } from './SalesCall';
 import { ScheduleButton, ScheduledMails } from '../Schedule';
 import { EditMeeting, ScheduleFromTask, ScheduleMeeting } from './project/Schedule';
+import { MeetingMedia } from '../MeetingMedia';
 
 interface SyncState {
   lastRun: string | null;
@@ -972,6 +973,12 @@ export function MeetingReviewPage({ id }: { id: number }) {
             </p>
           </section>
         </div>
+      )}
+
+      {(m.hasRecording || m.transcript) && !sales && (
+        <section className="section">
+          <MeetingMedia meeting={{ ...m, hasTranscript: false }} owner onChange={setData} />
+        </section>
       )}
 
       {m.transcript && (
