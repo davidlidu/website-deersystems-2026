@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, durationLabel, formatMeetingLong, PENDING_MEETINGS_EVENT, today, type Meeting } from './lib';
-import { useAction, useToast } from './ui';
+import { Link, useAction, useToast } from './ui';
+import { MeetingMedia } from './MeetingMedia';
 
 /**
  * Inicio del cliente: las reuniones que debe confirmar (resaltadas) y sus próximas reuniones, con «Unirse a Meet» y
@@ -21,7 +22,9 @@ function relative(iso: string): string {
 const changed = () => window.dispatchEvent(new Event(PENDING_MEETINGS_EVENT));
 
 export function MyMeetings() {
-  const [data, setData] = useState<{ pending: Meeting[]; upcoming: Meeting[] } | null>(null);
+  const [data, setData] = useState<{ pending: Meeting[]; upcoming: Meeting[]; past?: Meeting[] } | null>(null);
+  const [openPast, setOpenPast] = useState(false);
+  const [allPast, setAllPast] = useState(false);
   const [all, setAll] = useState(false);
   const [openPending, setOpenPending] = useState(false);
   const [openUpcoming, setOpenUpcoming] = useState(false);
@@ -30,7 +33,7 @@ export function MyMeetings() {
   const toast = useToast();
 
   const load = useCallback(() => {
-    api<{ pending: Meeting[]; upcoming: Meeting[] }>('GET', 'me/meetings').then(setData).catch(() => {});
+    api<{ pending: Meeting[]; upcoming: Meeting[]; past?: Meeting[] }>('GET', 'me/meetings').then(setData).catch(() => {});
   }, []);
   useEffect(() => {
     load();
@@ -38,7 +41,9 @@ export function MyMeetings() {
     return () => window.removeEventListener(PENDING_MEETINGS_EVENT, load);
   }, [load]);
 
-  if (!data || (!data.pending.length && !data.upcoming.length)) return null;
+  const past = data?.past ?? [];
+  if (!data || (!data.pending.length && !data.upcoming.length && !past.length)) return null;
+  const pastShown = allPast ? past : past.slice(0, 5);
   const shown = all ? data.upcoming : data.upcoming.slice(0, 3);
   const after = () => {
     load();
@@ -49,7 +54,7 @@ export function MyMeetings() {
     <section className="section mymeet" data-tour="my-meetings">
       <div className="section__head">
         <h2>Reuniones</h2>
-        <span className="mono">{data.pending.length + data.upcoming.length}</span>
+        <span className="mono">{data.pending.length + data.upcoming.length + past.length}</span>
       </div>
 
       {data.pending.length > 0 && (
@@ -163,6 +168,43 @@ export function MyMeetings() {
           {openUpcoming && data.upcoming.length > 3 && (
             <button className="linkbtn mymeet__more" onClick={() => setAll(!all)}>
               {all ? 'Ver menos' : `Ver todas (${data.upcoming.length})`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {past.length > 0 && (
+        <div className="mymeet__list mymeet__past card">
+          <button type="button" className="mymeet__toggle mymeet__listhead" aria-expanded={openPast} onClick={() => setOpenPast(!openPast)}>
+            <span className="mymeet__head">
+              <span className="subhead">Reuniones pasadas ({past.length})</span>
+              {!openPast && <small>Ver grabaciones y transcripciones de las reuniones pasadas</small>}
+            </span>
+            <Chevron open={openPast} />
+          </button>
+          {openPast &&
+            pastShown.map((m) => (
+              <div key={m.id} className="mymeet__row">
+                <DateChip iso={m.startAt} />
+                <div className="mymeet__info">
+                  <strong>{m.title}</strong>
+                  <small>
+                    {formatMeetingLong(m.startAt)}
+                    {m.projectName ? ` · ${m.projectName}` : ''}
+                    {m.projectId && (
+                      <>
+                        {' · '}
+                        <Link to={`/proyectos/${m.projectId}?tab=reuniones`}>Ver resumen</Link>
+                      </>
+                    )}
+                  </small>
+                  <MeetingMedia meeting={m} />
+                </div>
+              </div>
+            ))}
+          {openPast && past.length > 5 && (
+            <button className="linkbtn mymeet__more" onClick={() => setAllPast(!allPast)}>
+              {allPast ? 'Ver menos' : `Ver todas (${past.length})`}
             </button>
           )}
         </div>

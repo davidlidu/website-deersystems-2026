@@ -11207,3 +11207,13 @@ button.cp-stat:hover,
 .mmedia__lines p {
   margin: 0 0 8px;
 }
+
+.mymeet__past .mmedia {
+  margin: 8px 0 2px;
+}
+.mymeet__past .mymeet__info small a {
+  color: var(--cian);
+}
+.mymeet__past .mymeet__row {
+  align-items: flex-start;
+}

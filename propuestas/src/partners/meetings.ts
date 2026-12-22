@@ -1799,7 +1799,7 @@ ${context}
     // El inicio del cliente: las reservas que debe confirmar y sus próximas reuniones (para unirse o reagendar).
     case 'GET me/meetings': {
       if (v.kind !== 'client') {
-        json(res, 200, { pending: [], upcoming: [] });
+        json(res, 200, { pending: [], upcoming: [], past: [] });
         return true;
       }
       const rows = sqlite
@@ -1813,7 +1813,22 @@ ${context}
           return !!p && clientSees(v, p) && (!limitedToOwnTasks(v) || parse<Attendee[]>(m.attendees, []).some((a) => a.email === v.email.toLowerCase()));
         })
         .slice(0, 6);
-      json(res, 200, { pending: pending.map((m) => view(m, v)), upcoming: upcoming.map((m) => view(m, v)) });
+      // Reuniones pasadas con grabación o transcripción para el cliente (aprobadas y no ocultas), las más recientes primero.
+      const sees = (m: Row) => {
+        const p = db.getProject(m.project_id!);
+        return !!p && clientSees(v, p) && (!limitedToOwnTasks(v) || parse<Attendee[]>(m.attendees, []).some((a) => a.email === v.email.toLowerCase()));
+      };
+      const past = (
+        sqlite
+          .prepare(
+            `SELECT ${LIST()} FROM meetings WHERE status = 'aprobada' AND project_id IS NOT NULL AND client_hidden = 0
+               AND ((transcript IS NOT NULL AND transcript != '') OR recording_file_id IS NOT NULL) ORDER BY start_at DESC LIMIT 200`,
+          )
+          .all() as unknown as Row[]
+      )
+        .filter(sees)
+        .slice(0, 40);
+      json(res, 200, { pending: pending.map((m) => view(m, v)), upcoming: upcoming.map((m) => view(m, v)), past: past.map((m) => view(m, v)) });
       return true;
     }
 
