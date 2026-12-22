@@ -394,6 +394,11 @@ export interface Meeting {
     dismissed?: boolean;
   }[];
   hasTranscript?: boolean;
+  /** Hay grabación de Meet (se reproduce en meetings/:id/recording). */
+  hasRecording?: boolean;
+  /** Solo el administrador: transcripción y grabación ocultas al cliente en esta reunión; enlace a la grabación en Drive. */
+  clientHidden?: boolean;
+  recordingUrl?: string | null;
   transcriptSource?: 'meet' | 'manual' | 'drive' | 'gemini' | null;
   transcriptUrl?: string | null;
   transcript?: string | null;

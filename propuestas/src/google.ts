@@ -23,6 +23,8 @@ export const CONNECT_SCOPES = [
   'https://www.googleapis.com/auth/meetings.space.settings',
   // Leer el documento de «Notas de Gemini» que Meet adjunta al evento (trae la pestaña «Transcripción»). Solo lectura.
   'https://www.googleapis.com/auth/documents.readonly',
+  // Reproducir en el portal las grabaciones de Meet (quedan en el Drive de la cuenta, no las creó la app). Solo lectura.
+  'https://www.googleapis.com/auth/drive.readonly',
 ];
 
 export function authUrl(state: string, mode: 'login' | 'connect'): string {
@@ -469,6 +471,43 @@ export async function downloadFile(fileId: string): Promise<Response> {
   const r = await driveFetch(`${DRIVE}/files/${encodeURIComponent(fileId)}?alt=media`);
   if (r.status === 404) throw new GoogleError('El archivo ya no está en Drive.');
   return r;
+}
+
+/**
+ * Un archivo de Drive en streaming, con soporte de Range (el reproductor de video pide trozos para adelantar).
+ * Necesita drive.readonly cuando el archivo no lo creó la app (p. ej. una grabación de Meet).
+ */
+export async function streamFile(fileId: string, range?: string): Promise<Response> {
+  const r = await gfetch(`${DRIVE}/files/${encodeURIComponent(fileId)}?alt=media`, {
+    headers: { Authorization: `Bearer ${await accessToken()}`, ...(range ? { Range: range } : {}) },
+  });
+  if (r.status === 404) throw new GoogleError('La grabación ya no está en Drive.');
+  if (r.status === 403) throw new GoogleError('Partners no tiene permiso para leer la grabación: vuelve a conectar Google en Configuración.');
+  if (!r.ok && r.status !== 206) throw new GoogleError(`Drive ${r.status}: no se pudo leer la grabación.`);
+  return r;
+}
+
+/**
+ * La grabación de una reunión: primero el video que Meet adjunta al evento del calendario; si no, la que reporta la
+ * API de Meet para ese código. null si no se grabó (o aún se está procesando).
+ */
+export async function meetingRecording(eventId: string | null, meetingCode: string | null, startIso: string): Promise<{ fileId: string; mime: string } | null> {
+  if (eventId) {
+    const ev = await calendarEvent(eventId).catch(() => null);
+    const video = (ev?.attachments ?? []).find((a) => a.fileId && (a.mimeType ?? '').startsWith('video/'));
+    if (video?.fileId) return { fileId: video.fileId, mime: video.mimeType ?? 'video/mp4' };
+  }
+  if (!meetingCode || !hasAnyScope('meetings.space.readonly')) return null;
+  const since = new Date(new Date(startIso).getTime() - 3 * 3600_000).toISOString();
+  const until = new Date(new Date(startIso).getTime() + 12 * 3600_000).toISOString();
+  const filter = `space.meeting_code = "${meetingCode}" AND start_time >= "${since}" AND start_time <= "${until}"`;
+  const records = await meetAll<{ name: string }>(`conferenceRecords?filter=${encodeURIComponent(filter)}`, 'conferenceRecords');
+  for (const rec of records) {
+    const recs = await meetAll<{ state: string; driveDestination?: { file?: string } }>(`${rec.name}/recordings`, 'recordings');
+    const done = recs.find((x) => x.state === 'FILE_GENERATED' && x.driveDestination?.file);
+    if (done) return { fileId: done.driveDestination!.file!, mime: 'video/mp4' };
+  }
+  return null;
 }
 
 /** Va a la papelera de Drive, no se borra: se puede recuperar desde ahí por 30 días. */

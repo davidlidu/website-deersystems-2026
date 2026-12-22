@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import { AiError, complete, completeJson } from '../ai.ts';
 import { PARTNERS_URL, SUPERADMIN_EMAIL } from '../config.ts';
 import { db as sqlite } from '../db.ts';
@@ -92,6 +93,10 @@ interface Row {
   /** Formularios que la IA sugiere enviarle al cliente para aclarar o reunir información que quedó pendiente. */
   proposed_forms: string;
   proposed_meetings: string;
+  recording_file_id: string | null;
+  recording_mime: string | null;
+  recording_checked_at: string | null;
+  client_hidden: number;
   task_ids: string;
   /** Fase del proyecto a la que pertenece la reunión (null = fuera de las fases). */
   phase_id: number | null;
@@ -172,6 +177,12 @@ if (!(sqlite.prepare('PRAGMA table_info(meetings)').all() as { name: string }[])
   add('proposed_forms', "TEXT NOT NULL DEFAULT '[]'");
   add('proposed_meetings', "TEXT NOT NULL DEFAULT '[]'");
   add('client_proposal', 'TEXT');
+  // Grabación de Meet (archivo en Drive) y cuándo se buscó por última vez.
+  add('recording_file_id', 'TEXT');
+  add('recording_mime', 'TEXT');
+  add('recording_checked_at', 'TEXT');
+  // El cliente ve la transcripción y la grabación de las reuniones aprobadas, salvo que las ocultes en esa reunión.
+  add('client_hidden', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 /** El cliente no puede ir a la hora reservada y propone otra (misma duración). */
@@ -449,6 +460,8 @@ function view(m: Row, v: Viewer) {
   const project = m.project_id ? db.getProject(m.project_id) : undefined;
   const client = m.client_id ? db.getClient(m.client_id) : undefined;
   const approved = m.status === 'aprobada';
+  // Transcripción y grabación: tú siempre; el cliente (y el equipo) cuando el resumen está aprobado y no las ocultaste.
+  const media = owner || (approved && !m.client_hidden);
   return {
     id: m.id,
     projectId: m.project_id,
@@ -471,6 +484,7 @@ function view(m: Row, v: Viewer) {
       ? { clientProposal: parse<ClientProposal | null>(m.client_proposal, null), canReschedule: !owner && clientReschedules(m, v) }
       : {}),
     attendees: parse<Attendee[]>(m.attendees, []),
+    ...(media ? { hasTranscript: !!m.transcript, hasRecording: !!m.recording_file_id } : {}),
     // Lo aprobado lo ven todos; el borrador y la transcripción, solo tú.
     ...(approved || owner
       ? {
@@ -483,6 +497,8 @@ function view(m: Row, v: Viewer) {
     ...(owner
       ? {
           calendarUrl: m.calendar_url,
+          clientHidden: !!m.client_hidden,
+          recordingUrl: m.recording_file_id ? `https://drive.google.com/file/d/${m.recording_file_id}/view` : null,
           pendingAttendees: parse<string[]>(m.pending_attendees, []),
           proposedTasks: parse<ProposedTask[]>(m.proposed_tasks, []),
           proposedForms: parse<ProposedForm[]>(m.proposed_forms, []),
@@ -1032,6 +1048,7 @@ async function doSync(): Promise<SyncState> {
         state.lastError = (err as Error).message;
       }
     }
+    await findRecordings(state);
     // Las que quedaron sin transcripción en los últimos 2 días: el correo de notas de Gemini puede llegar tarde.
     const missing = sqlite
       .prepare("SELECT * FROM meetings WHERE status = 'sin_transcripcion' AND (transcript IS NULL OR transcript = '') AND end_at > ? ORDER BY end_at DESC LIMIT 6")
@@ -1075,6 +1092,32 @@ async function lookupTranscript(m: Row, manual = false): Promise<'ready' | 'pend
     update(m.id, { status: 'esperando', error: null });
   }
   return t.state;
+}
+
+/**
+ * Grabaciones: las reuniones con Meet que ya terminaron y aún no la tienen. Las de los últimos 3 días se revisan cada
+ * hora (Meet tarda en procesar el video); las anteriores, una sola vez (así se completan las reuniones pasadas).
+ * Hasta 8 por vuelta.
+ */
+async function findRecordings(state: SyncState): Promise<void> {
+  const t = Date.now();
+  const rows = sqlite
+    .prepare(
+      `SELECT * FROM meetings WHERE recording_file_id IS NULL AND (event_id IS NOT NULL OR meet_code IS NOT NULL) AND end_at < ?
+         AND status NOT IN ('programada', 'descartada')
+         AND (recording_checked_at IS NULL OR (end_at > ? AND recording_checked_at < ?))
+       ORDER BY recording_checked_at IS NOT NULL, end_at DESC LIMIT 8`,
+    )
+    .all(new Date(t - 10 * 60_000).toISOString(), new Date(t - 3 * 86_400_000).toISOString(), new Date(t - 3600_000).toISOString()) as unknown as Row[];
+  for (const m of rows) {
+    try {
+      const rec = await google.meetingRecording(m.event_id, m.meet_code, m.start_at);
+      update(m.id, { recording_checked_at: now(), ...(rec ? { recording_file_id: rec.fileId, recording_mime: rec.mime } : {}) });
+    } catch (err) {
+      update(m.id, { recording_checked_at: now() });
+      state.lastError ??= (err as Error).message;
+    }
+  }
 }
 
 /** Busca en Gmail las notas de Gemini de la reunión; si están, las usa como transcripción y genera el resumen. */
@@ -1890,6 +1933,68 @@ ${context}
       const m = visible(id, v);
       const out = view(m, v);
       json(res, 200, v.kind === 'owner' && url.searchParams.get('transcript') === '1' ? { ...out, transcript: m.transcript } : out);
+      return true;
+    }
+
+    // Transcripción completa: tú siempre; el cliente, de las reuniones aprobadas que no ocultaste.
+    case 'GET meetings/:id/transcript': {
+      const m = visible(id, v);
+      if (!view(m, v).hasTranscript) throw new HttpError(404, 'Esta reunión no tiene transcripción disponible.');
+      json(res, 200, { text: m.transcript, source: m.transcript_source });
+      return true;
+    }
+
+    // La grabación de Meet en streaming (desde el Drive de DeerSystems: el cliente no necesita cuenta de Google).
+    case 'GET meetings/:id/recording': {
+      const m = visible(id, v);
+      if (!view(m, v).hasRecording || !m.recording_file_id) throw new HttpError(404, 'Esta reunión no tiene grabación disponible.');
+      let r: Response;
+      try {
+        r = await google.streamFile(m.recording_file_id, typeof req.headers.range === 'string' ? req.headers.range : undefined);
+      } catch (err) {
+        throw new HttpError(502, (err as Error).message);
+      }
+      const pass = ['content-length', 'content-range'].flatMap((h) => (r.headers.get(h) ? [[h, r.headers.get(h)!] as const] : []));
+      res.writeHead(r.status === 206 ? 206 : 200, {
+        ...Object.fromEntries(pass),
+        'Content-Type': m.recording_mime?.startsWith('video/') ? m.recording_mime : 'video/mp4',
+        'Accept-Ranges': 'bytes',
+        'Content-Disposition': 'inline',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      if (req.method === 'HEAD' || !r.body) {
+        res.end();
+        return true;
+      }
+      const body = Readable.fromWeb(r.body as import('node:stream/web').ReadableStream);
+      res.on('close', () => body.destroy());
+      body.pipe(res);
+      return true;
+    }
+
+    // Ocultar (o volver a mostrar) la transcripción y la grabación al cliente.
+    case 'POST meetings/:id/client-media': {
+      requireOwner(v);
+      const m = visible(id, v);
+      const body = await readJson(req);
+      update(m.id, { client_hidden: body.hidden === true ? 1 : 0 });
+      json(res, 200, view(get(m.id)!, v));
+      return true;
+    }
+
+    // Buscar la grabación ahora (no esperar a la sincronización).
+    case 'POST meetings/:id/find-recording': {
+      requireOwner(v);
+      const m = visible(id, v);
+      let rec: { fileId: string; mime: string } | null;
+      try {
+        rec = await google.meetingRecording(m.event_id, m.meet_code, m.start_at);
+      } catch (err) {
+        throw new HttpError(502, (err as Error).message);
+      }
+      update(m.id, { recording_checked_at: now(), ...(rec ? { recording_file_id: rec.fileId, recording_mime: rec.mime } : {}) });
+      json(res, 200, view(get(m.id)!, v));
       return true;
     }
 
