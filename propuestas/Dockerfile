@@ -10,8 +10,9 @@ RUN npm run build:web
 FROM node:24-alpine
 WORKDIR /app
 # Python para el cotizador en línea (generar_propuesta.py solo usa la biblioteca estándar).
-RUN apk add --no-cache python3
-ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
+# Chromium (con fuentes) para tomar las capturas del portafolio en el propio servidor, sin servicios con límite diario.
+RUN apk add --no-cache python3 chromium nss freetype harfbuzz ttf-freefont font-noto-emoji
+ENV NODE_ENV=production PORT=3000 DATA_DIR=/data CHROMIUM_PATH=/usr/bin/chromium-browser
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev

@@ -99,4 +99,4 @@ node scripts/prepare-images.mjs
 
 Recorta a Nexo desde la ficha de personaje, le quita el fondo blanco y genera versiones WebP, el favicon y la imagen Open Graph.
 
-Las capturas del portafolio se cargan en vivo desde `api.microlink.io`, igual que en la propuesta comercial. Si una captura falla, la tarjeta muestra un respaldo con la marca.
+Las capturas del portafolio se editan en Partners (Portafolio): se toman con el Chromium del servidor y se guardan en WebP 960×600 (~15–80 KB). Si una captura falla, la tarjeta usa la guardada en `public/img/proyectos` y, si tampoco, un respaldo con la marca.

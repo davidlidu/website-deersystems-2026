@@ -22,6 +22,7 @@ import { handlePartners } from './partners/routes.ts';
 import { startNexoBilling } from './partners/nexoBilling.ts';
 import { startAdsWatch } from './partners/nexobot.ts';
 import { ensureIndexes } from './partners/indexes.ts';
+import { optimizePortfolioImages } from './partners/portfolio.ts';
 import * as proposals from './proposals.ts';
 import { resolveFile, UploadError } from './storage.ts';
 
@@ -245,6 +246,10 @@ try {
 } catch (err) {
   console.error('No se pudieron ligar las reuniones a sus tareas:', (err as Error).message);
 }
+// Capturas del portafolio que quedaron en PNG/JPG pesados: a WebP liviano (solo la primera vez).
+optimizePortfolioImages()
+  .then((n) => n && console.log(`Capturas del portafolio optimizadas: ${n}.`))
+  .catch((err) => console.error('No se pudieron optimizar las capturas del portafolio:', (err as Error).message));
 startScheduler();
 startUpdatesScheduler();
 startScheduledMails();

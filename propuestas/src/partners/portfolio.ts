@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { DATA_DIR, PARTNERS_URL } from '../config.ts';
 import { HttpError, json, readJson, sendFile } from '../http.ts';
 import type { Viewer } from './auth.ts';
 import { requireOwner } from './common.ts';
+import { captureSite, portfolioWebp } from '../shots.ts';
 import { getSetting, setSetting } from './db.ts';
 
 /**
@@ -14,12 +15,15 @@ import { getSetting, setSetting } from './db.ts';
  * - la diapositiva «Trayectoria» de las propuestas (plantillas de Partners y Cotizador).
  *
  * Cada sitio puede tener una captura: la de deersystems.net/img/proyectos (las que ya existían), una tomada desde
- * aquí con Microlink o una subida a mano. Se guardan en /data/portafolio y se sirven públicas en /portafolio-img/.
+ * aquí con el Chromium del servidor (Microlink solo si no hay Chromium) o una subida a mano. Todas quedan en WebP
+ * 960×600 en /data/portafolio y se sirven públicas en /portafolio-img/.
  * Con «capture» apagado no se muestra ninguna (ni en vivo): el sitio todavía no está listo para mostrarse.
  */
 
 export type Platform = 'WordPress' | 'Shopify' | 'React';
 export const PLATFORMS: Platform[] = ['WordPress', 'Shopify', 'React'];
+/** Cómo se llama cada plataforma donde la lee un cliente (la clave «React» se conserva por compatibilidad). */
+export const PLATFORM_LABEL: Record<Platform, string> = { WordPress: 'WordPress', Shopify: 'Shopify · E-Commerce', React: 'Sitios web a medida' };
 
 export interface PortfolioItem {
   id: string;
@@ -76,9 +80,8 @@ export function listPortfolio(): PortfolioItem[] {
 /** Los grupos de la diapositiva «Trayectoria»: [nombre, url, captura|null] por plataforma, en el orden del portafolio. */
 export function trayectoriaGroups() {
   const items = listPortfolio();
-  const label: Record<Platform, string> = { WordPress: 'WordPress', Shopify: 'Shopify · E-Commerce', React: 'React' };
   return PLATFORMS.map((p) => ({
-    label: label[p],
+    label: PLATFORM_LABEL[p],
     ...(p === 'Shopify' ? { variant: 'ai' } : {}),
     items: items.filter((x) => x.platform === p).map((x) => [x.name, x.url.replace(/\/$/, ''), x.capture ? x.image : null]),
   })).filter((g) => g.items.length);
@@ -128,17 +131,57 @@ async function storeImage(domain: string, b: Buffer): Promise<string> {
           : null;
   if (!type) throw new HttpError(400, 'La captura debe ser una imagen PNG, JPG o WebP.');
   if (b.length > MAX_IMAGE) throw new HttpError(413, 'La captura pesa más de 8 MB.');
+  const webp = await portfolioWebp(b).catch(() => {
+    throw new HttpError(400, 'No se pudo leer la imagen.');
+  });
   await mkdir(DIR, { recursive: true });
   // Nombre nuevo en cada captura: así el navegador y los visitantes no se quedan con la anterior en caché.
-  const file = `${domain}-${randomBytes(4).toString('hex')}.${type}`;
-  await writeFile(join(DIR, file), b);
+  const file = `${domain}-${randomBytes(4).toString('hex')}.webp`;
+  await writeFile(join(DIR, file), webp);
   return `${PARTNERS_URL}/portafolio-img/${file}`;
 }
 
-/** Borra la captura anterior si era de aquí (las de deersystems.net no se tocan). */
+/**
+ * Borra la captura anterior si era de aquí (las de deersystems.net no se tocan). Las PNG/JPG de antes no se borran:
+ * las propuestas ya publicadas las enlazan.
+ */
 async function dropOld(image: string | null) {
   const prefix = `${PARTNERS_URL}/portafolio-img/`;
-  if (image?.startsWith(prefix)) await unlink(join(DIR, image.slice(prefix.length))).catch(() => {});
+  if (image?.startsWith(prefix) && image.endsWith('.webp')) await unlink(join(DIR, image.slice(prefix.length))).catch(() => {});
+}
+
+/**
+ * Una vez al arrancar: las capturas que quedaron en PNG o JPG (las de Microlink pesaban 1–2 MB) pasan a WebP 960×600.
+ * El archivo viejo se conserva para las propuestas ya publicadas que lo enlazan.
+ */
+export async function optimizePortfolioImages(): Promise<number> {
+  const list = getSetting<PortfolioItem[]>(KEY);
+  if (!list) return 0;
+  const prefix = `${PARTNERS_URL}/portafolio-img/`;
+  let n = 0;
+  for (const item of list) {
+    if (!item.image?.startsWith(prefix) || item.image.endsWith('.webp')) continue;
+    try {
+      const data = await readFile(join(DIR, item.image.slice(prefix.length)));
+      item.image = await storeImage(item.domain, data);
+      n++;
+    } catch (err) {
+      console.error(`Portafolio: no se pudo optimizar la captura de ${item.domain}:`, (err as Error).message);
+    }
+  }
+  if (n) setSetting(KEY, list);
+  return n;
+}
+
+/** Captura del sitio: el Chromium del servidor; Microlink solo si el servidor no tiene Chromium. */
+async function capture(url: string): Promise<Buffer> {
+  let shot: Buffer | null;
+  try {
+    shot = await captureSite(url);
+  } catch (err) {
+    throw new HttpError(502, `No se pudo tomar la captura (${(err as Error).message.slice(0, 160)}). Puedes subirla a mano.`);
+  }
+  return shot ?? captureWithMicrolink(url);
 }
 
 /** Toma la captura con Microlink (1280×800, sin anuncios ni banners de cookies). */
@@ -191,7 +234,7 @@ export async function handlePortfolio(route: string, req: IncomingMessage, res: 
     case 'POST portfolio/capture': {
       requireOwner(v);
       const item = itemOf(String(url.searchParams.get('id') ?? ''));
-      const image = await storeImage(item.domain, await captureWithMicrolink(item.url));
+      const image = await storeImage(item.domain, await capture(item.url));
       await dropOld(item.image);
       json(res, 200, { items: setImage(item.id, image) });
       return true;
@@ -225,6 +268,7 @@ export async function handlePublicPortfolio(req: IncomingMessage, res: ServerRes
   }
   const file = path.slice('/portafolio-img/'.length);
   if (!/^[a-z0-9.-]+-[0-9a-f]{8}\.(png|jpg|webp)$/.test(file)) throw new HttpError(404, 'No encontrado.');
+  // Lo que pidan las propuestas viejas en PNG/JPG se sirve igual (el archivo se conserva).
   const ok = await sendFile(req, res, join(DIR, file), { ...cors, 'Cache-Control': 'public, max-age=31536000, immutable' });
   if (!ok) throw new HttpError(404, 'No encontrado.');
 }

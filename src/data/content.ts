@@ -71,13 +71,8 @@ export function savedShotUrl(domain: string) {
   return `/img/proyectos/${domain}.webp`;
 }
 
-/** Respaldo mientras un sitio no tiene captura guardada: Microlink la toma en vivo. */
-export function screenshotUrl(url: string) {
-  return `https://api.microlink.io/?url=${encodeURIComponent(url)}&screenshot=true&meta=false&embed=screenshot.url`;
-}
-
 export const STACK = [
-  'n8n', 'IA / LLMs', 'API REST', 'React', 'Next.js', 'JavaScript', 'WordPress', 'WooCommerce',
+  'n8n', 'IA / LLMs', 'API REST', 'Sitios web a medida', 'Next.js', 'JavaScript', 'WordPress', 'WooCommerce',
   'Shopify', 'Wompi', 'PayU', 'Mercado Pago', 'ePayco', 'Docker', 'VPS', 'cPanel',
   'Dominios & DNS', 'Correo corporativo', 'HTML5', 'CSS3',
 ];

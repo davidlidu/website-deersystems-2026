@@ -48,7 +48,7 @@ TRAYECTORIA = {
     "stats": [
         {"figure": "10+", "label": "años desarrollando web"},
         {"figure": "12+", "label": "sitios en producción para clientes reales"},
-        {"figure": "3", "label": "plataformas: WordPress, Shopify y React"},
+        {"figure": "3", "label": "especialidades: WordPress, Shopify y sitios web a medida"},
     ],
     "groups": [
         {"label": "WordPress", "items": [
@@ -62,7 +62,7 @@ TRAYECTORIA = {
             ["Santiago Corazón", "https://santiagocorazon.org"],
             ["Tom Lampert", "https://tomlampert.com"],
             ["PL Sportswear", "https://plsportswear.com"]]},
-        {"label": "React", "items": [
+        {"label": "Sitios web a medida", "items": [
             ["Call to Action Plus", "https://calltoactionplus.com"],
             ["Hesvor", "https://hesvor.com"],
             ["Primo Team", "https://primoteam.com"],

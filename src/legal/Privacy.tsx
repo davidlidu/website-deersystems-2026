@@ -119,9 +119,6 @@ const SECTIONS: LegalSection[] = [
           <li>
             <strong>Google Fonts:</strong> carga de tipografías; puede registrar tu dirección IP.
           </li>
-          <li>
-            <strong>Microlink:</strong> genera las capturas de los proyectos del portafolio.
-          </li>
         </ul>
         <p>
           Cuando ejecutamos un proyecto, podemos compartir los datos estrictamente necesarios con proveedores de
