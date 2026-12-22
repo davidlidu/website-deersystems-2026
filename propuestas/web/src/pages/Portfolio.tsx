@@ -9,6 +9,8 @@ import { ErrorBox, Loading, PageHead, useAction, useToast } from '../ui';
 
 type Platform = 'WordPress' | 'Shopify' | 'React';
 const PLATFORMS: Platform[] = ['WordPress', 'Shopify', 'React'];
+/** La clave «React» se conserva (la leen el sitio y la página de agencias); se muestra como la entiende un cliente. */
+const LABEL: Record<Platform, string> = { WordPress: 'WordPress', Shopify: 'Shopify', React: 'Sitios web a medida' };
 
 interface Item {
   id: string;
@@ -160,10 +162,10 @@ export function PortfolioPage() {
         return (
           <section key={p} className="section">
             <div className="section__head">
-              <h2>{p}</h2>
+              <h2>{LABEL[p]}</h2>
               <span className="mono">{group.length} {group.length === 1 ? 'sitio' : 'sitios'}</span>
             </div>
-            {group.length === 0 && <p className="hint">Aún no hay sitios en {p}.</p>}
+            {group.length === 0 && <p className="hint">Aún no hay sitios en {LABEL[p]}.</p>}
             <div className="pf-grid">
               {group.map((it, k) => (
                 <article key={it.id} className="card pf-card">
@@ -188,7 +190,9 @@ export function PortfolioPage() {
                         <span className="input">
                           <select value={it.platform} onChange={(e) => edit(it.id, { platform: e.target.value as Platform })}>
                             {PLATFORMS.map((x) => (
-                              <option key={x}>{x}</option>
+                              <option key={x} value={x}>
+                                {LABEL[x]}
+                              </option>
                             ))}
                           </select>
                         </span>
@@ -250,7 +254,9 @@ export function PortfolioPage() {
             <span className="input">
               <select name="platform" defaultValue="WordPress">
                 {PLATFORMS.map((x) => (
-                  <option key={x}>{x}</option>
+                  <option key={x} value={x}>
+                                {LABEL[x]}
+                              </option>
                 ))}
               </select>
             </span>

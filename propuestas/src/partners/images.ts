@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { DATA_DIR } from '../config.ts';
 import { db as sqlite } from '../db.ts';
 import { HttpError, json, readBody } from '../http.ts';
+import { pastedWebp } from '../shots.ts';
 import type { Viewer } from './auth.ts';
 import { actor, visibleProject, visibleTask } from './common.ts';
 
@@ -63,9 +64,11 @@ export async function handleImages(route: string, id: number, req: IncomingMessa
         if (task.project_id !== project.id) throw new HttpError(400, 'La tarea no es de este proyecto.');
         taskId = task.id;
       }
-      const data = await readBody(req, MAX_IMAGE_BYTES);
-      const mime = sniff(data);
-      if (!mime) throw new HttpError(400, 'Solo se pueden pegar imágenes PNG, JPG, GIF o WebP.');
+      const raw = await readBody(req, MAX_IMAGE_BYTES);
+      const sniffed = sniff(raw);
+      if (!sniffed) throw new HttpError(400, 'Solo se pueden pegar imágenes PNG, JPG, GIF o WebP.');
+      // Las capturas pegadas (PNG de 1–3 MB) quedan en WebP: cargan mucho más rápido. Los GIF se dejan (pueden ser animados).
+      const { data, mime } = await lighter(raw, sniffed);
       const file = `${randomBytes(12).toString('hex')}.${EXT[mime]}`;
       await mkdir(IMAGES_DIR, { recursive: true });
       await writeFile(join(IMAGES_DIR, file), data);
@@ -82,12 +85,26 @@ export async function handleImages(route: string, id: number, req: IncomingMessa
       if (!img) throw new HttpError(404, 'La imagen no existe.');
       visibleProject(img.project_id, v);
       if (img.task_id) visibleTask(img.task_id, v);
-      const data = await readFile(join(IMAGES_DIR, img.file)).catch(() => null);
-      if (!data) throw new HttpError(404, 'La imagen no existe.');
+      const found: Buffer | null = await readFile(join(IMAGES_DIR, img.file)).catch(() => null);
+      if (!found) throw new HttpError(404, 'La imagen no existe.');
+      let data: Buffer = found;
+      let mime = img.mime;
+      // Las pegadas antes de este cambio se pasan a WebP la primera vez que alguien las abre.
+      if (mime === 'image/png' || mime === 'image/jpeg') {
+        const next = await lighter(data, mime);
+        if (next.mime === 'image/webp') {
+          const file = img.file.replace(/\.(png|jpg)$/, '.webp');
+          await writeFile(join(IMAGES_DIR, file), next.data);
+          sqlite.prepare('UPDATE images SET file = ?, mime = ?, size = ? WHERE id = ?').run(file, next.mime, next.data.length, img.id);
+          await unlink(join(IMAGES_DIR, img.file)).catch(() => {});
+          ({ data, mime } = next);
+        }
+      }
       res.writeHead(200, {
-        'Content-Type': img.mime,
+        'Content-Type': mime,
         'Content-Length': String(data.length),
-        'Cache-Control': 'private, max-age=86400',
+        // El contenido de una imagen no cambia (solo su formato): el navegador la guarda sin volver a pedirla.
+        'Cache-Control': 'private, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': 'sandbox',
       });
@@ -96,6 +113,13 @@ export async function handleImages(route: string, id: number, req: IncomingMessa
     }
   }
   return false;
+}
+
+/** PNG/JPG → WebP si queda más liviana; si no se puede convertir, la original. */
+async function lighter(data: Buffer, mime: string): Promise<{ data: Buffer; mime: string }> {
+  if (mime !== 'image/png' && mime !== 'image/jpeg') return { data, mime };
+  const webp = await pastedWebp(data).catch(() => null);
+  return webp && webp.length < data.length ? { data: webp, mime: 'image/webp' } : { data, mime };
 }
 
 /** Para avisos y correos: las imágenes del Markdown se cambian por un texto. */

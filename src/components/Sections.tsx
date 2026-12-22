@@ -5,7 +5,6 @@ import {
   SECTORS,
   STACK,
   WHATSAPP_DISPLAY,
-  screenshotUrl,
   savedShotUrl,
   loadPortfolio,
   type Project,
@@ -300,12 +299,14 @@ export function Sectors() {
 /* ───────────────────────── Proyectos ───────────────────────── */
 
 const FILTERS: Array<'Todos' | Platform> = ['Todos', 'WordPress', 'Shopify', 'React'];
+// La clave «React» se conserva (viene así de Partners); a un cliente se le muestra como «Sitios web a medida».
+const PLATFORM_LABEL: Record<Platform, string> = { WordPress: 'WordPress', Shopify: 'Shopify', React: 'Sitios web a medida' };
 
-// La captura elegida en Partners; si no carga (o aún no llega el portafolio), la guardada en el sitio; luego la de
-// Microlink; si tampoco, el emoji. Con image null (sin captura por ahora) va directo al emoji.
-function ProjectShot({ url, domain, name, emoji, capture, image }: Pick<Project, 'url' | 'domain' | 'name' | 'emoji' | 'capture' | 'image'>) {
+// La captura elegida en Partners (WebP liviano); si no carga (o aún no llega el portafolio), la guardada en el sitio;
+// si tampoco, el emoji. Sin capturas en vivo de servicios externos: tienen límite diario y tardan en cargar. Con image null (sin captura por ahora) va directo al emoji.
+function ProjectShot({ domain, name, emoji, capture, image }: Pick<Project, 'domain' | 'name' | 'emoji' | 'capture' | 'image'>) {
   const none = capture === false || image === null;
-  const sources = none ? [] : [...(image ? [image] : []), savedShotUrl(domain), screenshotUrl(url)];
+  const sources = none ? [] : [...(image ? [image] : []), savedShotUrl(domain)];
   const [step, setStep] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const src = sources[step];
@@ -361,7 +362,7 @@ export function Projects() {
               className={`filter ${filter === f ? 'filter--active' : ''}`}
               onClick={() => setFilter(f)}
             >
-              {f}
+              {f === 'Todos' ? f : PLATFORM_LABEL[f]}
               <span className="mono">
                 {f === 'Todos' ? projects.length : projects.filter((p) => p.platform === f).length}
               </span>
@@ -377,13 +378,13 @@ export function Projects() {
                 <span />
                 <em className="mono">{p.domain}</em>
               </div>
-              <ProjectShot key={`${p.domain}:${p.image ?? ''}`} url={p.url} domain={p.domain} name={p.name} emoji={p.emoji} capture={p.capture} image={p.image} />
+              <ProjectShot key={`${p.domain}:${p.image ?? ''}`} domain={p.domain} name={p.name} emoji={p.emoji} capture={p.capture} image={p.image} />
               <div className="project__meta">
                 <div>
                   <h3 className="h4">{p.name}</h3>
                   <span className="mono muted">{p.domain}</span>
                 </div>
-                <span className={`pill pill--${p.platform.toLowerCase()}`}>{p.platform}</span>
+                <span className={`pill pill--${p.platform.toLowerCase()}`}>{PLATFORM_LABEL[p.platform]}</span>
               </div>
               <Icon name="arrowUpRight" size={18} className="project__go" />
             </a>
