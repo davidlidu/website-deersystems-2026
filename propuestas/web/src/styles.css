@@ -11217,3 +11217,27 @@ button.cp-stat:hover,
 .mymeet__past .mymeet__row {
   align-items: flex-start;
 }
+
+/* Propuestas publicadas: filtro por cliente junto a «Todas / Sin aprobar» */
+.proposals-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.proposals-client select {
+  min-width: 200px;
+  height: 32px;
+  padding: 0 28px 0 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background-color: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.proposals-client select option {
+  background: var(--bg, #061a22);
+  color: var(--ink);
+}

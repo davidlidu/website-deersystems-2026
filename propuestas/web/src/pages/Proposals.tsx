@@ -355,6 +355,8 @@ export function ProposalsPage() {
   const { data, error, loading, reload, setData } = useApi<ProposalRow[]>('proposals');
   const clients = useApi<ClientOption[]>('clients');
   const [filter, setFilter] = useState<'pendientes' | 'todas'>('todas');
+  // Filtro por cliente: '' todas, 'sin' las que aún no tienen cliente, o el id del cliente.
+  const [byClient, setByClient] = useState('');
   const [pending, setPending] = useState<File | null>(null);
   const [over, setOver] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
@@ -378,7 +380,15 @@ export function ProposalsPage() {
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const list = data!;
-  const rows = list.filter((p) => filter === 'todas' || !p.projects.length);
+  // Los clientes de cada propuesta: el que se le asignó (o el del proyecto que salió) y los de sus proyectos.
+  const clientsOf = (p: ProposalRow) => [...new Set([...(p.client ? [p.client.id] : []), ...p.projects.map((pr) => pr.clientId)])];
+  const clientNames = new Map<number, string>([...(clients.data ?? []).map((c) => [c.id, c.name] as const), ...list.flatMap((p) => (p.client ? [[p.client.id, p.client.name] as const] : []))]);
+  const withClient = [...new Set(list.flatMap(clientsOf))]
+    .map((id) => ({ id, name: clientNames.get(id) ?? `Cliente ${id}`, count: list.filter((p) => clientsOf(p).includes(id)).length }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const withoutClient = list.filter((p) => !clientsOf(p).length).length;
+  const inClient = (p: ProposalRow) => (!byClient ? true : byClient === 'sin' ? !clientsOf(p).length : clientsOf(p).includes(Number(byClient)));
+  const rows = list.filter((p) => (filter === 'todas' || !p.projects.length) && inClient(p));
   const host = list[0]?.url.replace(/^https?:\/\//, '').split('/')[0] ?? 'propuestas.deersystems.net';
 
   const choose = (file: File | undefined) => {
@@ -540,13 +550,28 @@ export function ProposalsPage() {
       <section className="section">
         <div className="section__head">
           <h2>Publicadas</h2>
+          <div className="proposals-filters">
+          {withClient.length > 0 && (
+            <label className="proposals-client">
+              <select value={byClient} onChange={(e) => setByClient(e.target.value)} aria-label="Filtrar por cliente">
+                <option value="">Todos los clientes</option>
+                {withClient.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.count})
+                  </option>
+                ))}
+                {withoutClient > 0 && <option value="sin">Sin cliente ({withoutClient})</option>}
+              </select>
+            </label>
+          )}
           <div className="segmented segmented--sm">
             <button className={filter === 'todas' ? 'is-active' : ''} onClick={() => setFilter('todas')}>
-              Todas ({list.length})
+              Todas ({list.filter(inClient).length})
             </button>
             <button className={filter === 'pendientes' ? 'is-active' : ''} onClick={() => setFilter('pendientes')}>
-              Sin aprobar ({list.filter((p) => !p.projects.length).length})
+              Sin aprobar ({list.filter((p) => !p.projects.length && inClient(p)).length})
             </button>
+          </div>
           </div>
         </div>
         {rows.length ? (
@@ -566,7 +591,13 @@ export function ProposalsPage() {
             ))}
           </div>
         ) : (
-          <Empty>{filter === 'pendientes' ? 'No hay propuestas sin aprobar.' : 'Todavía no has publicado propuestas.'}</Empty>
+          <Empty>
+            {byClient
+              ? `No hay propuestas${filter === 'pendientes' ? ' sin aprobar' : ''} ${byClient === 'sin' ? 'sin cliente' : `de ${clientNames.get(Number(byClient)) ?? 'este cliente'}`}.`
+              : filter === 'pendientes'
+                ? 'No hay propuestas sin aprobar.'
+                : 'Todavía no has publicado propuestas.'}
+          </Empty>
         )}
       </section>
       </>
