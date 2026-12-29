@@ -15,14 +15,14 @@ import { notify } from './notify.ts';
 /**
  * Cierre del proyecto: cuando llega al 100 %, preparas el correo de cierre con una encuesta de satisfacción hecha para
  * ese proyecto. Las preguntas salen de su modalidad (sitio web, software a la medida, automatización con IA,
- * marketing, migración o soporte, proyecto compartido con el equipo del cliente), que se detecta del nombre, el
+ * marketing, migración o soporte, proyecto compartido con el equipo del cliente, o general si no encaja en ninguna), que se detecta del nombre, el
  * alcance, la opción aprobada, las tareas y los cobros; tú la ajustas antes de enviar.
  *
  * La encuesta es un formulario de Partners: el cliente la responde en su enlace y las respuestas quedan en su espacio
  * (Clientes → el cliente → Formularios), como cualquier formulario.
  */
 
-export type Modality = 'web' | 'software' | 'ia' | 'marketing' | 'migracion' | 'soporte' | 'compartido';
+export type Modality = 'web' | 'software' | 'ia' | 'marketing' | 'migracion' | 'soporte' | 'compartido' | 'general';
 
 export const MODALITIES: Record<Modality, { label: string; hint: string }> = {
   web: { label: 'Sitio web o tienda en línea', hint: 'WordPress, Shopify, landing, e-commerce' },
@@ -32,6 +32,7 @@ export const MODALITIES: Record<Modality, { label: string; hint: string }> = {
   migracion: { label: 'Migración o traspaso', hint: 'Datos, hosting, dominios, activos digitales' },
   soporte: { label: 'Soporte o mantenimiento', hint: 'Cobro mensual, bolsa de horas, ajustes' },
   compartido: { label: 'Proyecto compartido', hint: 'Trabajo en conjunto con el equipo del cliente' },
+  general: { label: 'General', hint: 'Si no encaja en ninguna: consultoría, diseño, capacitación, acompañamiento…' },
 };
 
 const RULES: [Modality, RegExp][] = [
@@ -63,7 +64,8 @@ export function detectModalities(p: db.Project): Modality[] {
   // Las dos que más pesan (una sola si la segunda casi no aparece).
   const ranked = [...score.entries()].sort((a, b) => b[1] - a[1]);
   const out = ranked.filter(([, n], i) => i === 0 || (i === 1 && n >= Math.max(3, ranked[0][1] / 3))).map(([m]) => m);
-  if (!out.length) out.push('software');
+  // Nada lo identifica: la encuesta general (objetivos, valor, proceso y acompañamiento).
+  if (!out.length) out.push('general');
   let people: { side?: string }[] = [];
   try {
     people = JSON.parse(p.people || '[]');
@@ -150,6 +152,17 @@ const BY_MODALITY: Record<Modality, () => Field[]> = {
     q('sop_solucion', 'escala', '¿Qué tan bien se resolvieron los ajustes y problemas?'),
     q('sop_continuar', 'unica', '¿Te gustaría continuar con soporte o mantenimiento?', { options: ['Sí, mensual', 'Sí, por bolsa de horas', 'Solo cuando lo necesite', 'No por ahora'] }),
   ],
+  general: () => [
+    section('s_proyecto', 'El proyecto y sus resultados'),
+    q('gen_objetivos', 'escala', '¿El proyecto cumplió los objetivos con los que empezamos?', { help: '1 = ninguno · 5 = todos' }),
+    q('gen_valor', 'escala', '¿Cómo calificas el valor que recibiste frente a la inversión?'),
+    q('gen_proceso', 'escala', '¿Qué tan claro y ordenado fue el proceso de trabajo (etapas, entregas, aprobaciones)?'),
+    q('gen_acompanamiento', 'escala', '¿Cómo calificas el acompañamiento y la disposición del equipo para resolver tus dudas?'),
+    q('gen_impacto', 'unica', '¿Qué impacto ha tenido el proyecto en tu empresa?', {
+      options: ['Muy alto: ya se nota en el día a día', 'Alto', 'Moderado', 'Todavía es pronto para saberlo', 'Poco o ninguno'],
+    }),
+    q('gen_volver', 'unica', '¿Volverías a trabajar con DeerSystems en otro proyecto?', { options: ['Sí, sin duda', 'Probablemente sí', 'No estoy seguro', 'Probablemente no'] }),
+  ],
   compartido: () => [
     section('s_equipo', 'El trabajo en conjunto con tu equipo'),
     q('eq_roles', 'escala', '¿Qué tan claras fueron las responsabilidades de cada parte?'),
@@ -165,6 +178,7 @@ function closingQuestions(modalities: Modality[]): Field[] {
     ...(modalities.includes('software') ? ['Nuevas funcionalidades o módulos', 'Integraciones con otras herramientas'] : []),
     ...(modalities.includes('ia') ? ['Automatizar otros procesos con IA'] : []),
     ...(modalities.includes('marketing') ? ['Nuevas campañas o canales'] : []),
+    ...(modalities.includes('general') ? ['Un nuevo proyecto', 'Asesoría o consultoría puntual'] : []),
     'Soporte mensual',
     'Por ahora nada',
   ];
@@ -278,7 +292,8 @@ export async function handleClosing(route: string, id: number, req: IncomingMess
       if (!st.eligible && body.force !== true) throw new HttpError(409, `El proyecto va en ${st.progress.percent} %: el cierre se envía al llegar al 100 %.`);
       if (!google.connectionStatus().connected) throw new HttpError(409, 'Conecta Google en Configuración para enviar correos.');
       const modalities = (Array.isArray(body.modalities) ? body.modalities : []).filter((m): m is Modality => typeof m === 'string' && m in MODALITIES);
-      if (!modalities.length) throw new HttpError(400, 'Elige al menos una modalidad para la encuesta.');
+      // Sin ninguna: la encuesta general.
+      if (!modalities.length) modalities.push('general');
       const list = (x: unknown) => [...new Set(String(Array.isArray(x) ? x.join(',') : (x ?? '')).split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
       const to = list(body.to);
       const cc = list(body.cc).filter((e) => !to.includes(e));

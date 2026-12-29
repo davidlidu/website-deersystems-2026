@@ -8,7 +8,7 @@ import { Link, useAction, useToast } from '../../ui';
  * soporte, proyecto compartido), que se detecta sola y puedes ajustar.
  */
 
-type Modality = 'web' | 'software' | 'ia' | 'marketing' | 'migracion' | 'soporte' | 'compartido';
+type Modality = 'web' | 'software' | 'ia' | 'marketing' | 'migracion' | 'soporte' | 'compartido' | 'general';
 
 interface ClosingData {
   eligible: boolean;
@@ -160,7 +160,9 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
       toast(added.length === 1 ? 'Informe subido y anexado.' : `${added.length} informes subidos y anexados.`);
     });
   };
-  const count = data.core.length + mods.reduce((n, m) => n + (data.questions[m]?.length ?? 0), 0) + 5;
+  // Sin ninguna marcada va la encuesta general.
+  const used: Modality[] = mods.length ? mods : ['general'];
+  const count = data.core.length + used.reduce((n, m) => n + (data.questions[m]?.length ?? 0), 0) + 5;
 
   return (
     <dialog ref={ref} className="modal modal--send" onClose={onClose} onClick={(e) => e.target === e.currentTarget && !busy && ref.current?.close()}>
@@ -199,7 +201,10 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
             </label>
           ))}
         </div>
-        <p className="hint">La encuesta queda con {count} preguntas (unos 3 minutos). Las respuestas llegan a Formularios del cliente.</p>
+        <p className="hint">
+          {!mods.length && 'No marcaste ninguna: va la encuesta General. '}La encuesta queda con {count} preguntas (unos 3 minutos). Las respuestas llegan a Formularios
+          del cliente.
+        </p>
 
         <h3 className="subhead">2. El correo de cierre</h3>
         <div className="form-grid">
@@ -289,11 +294,11 @@ function ClosingDialog({ projectId, data, onClose, onSent }: { projectId: number
         <div className="actions actions--tight">
           <button
             className="btn btn--primary btn--sm"
-            disabled={busy || !mods.length || !to.length || !!badExtra}
+            disabled={busy || !to.length || !!badExtra}
             onClick={() =>
               run(async () => {
                 const r = await api<{ meetingsCancelled: CancelledMeetings | null }>('POST', `projects/${projectId}/closing`, {
-                  modalities: mods,
+                  modalities: used,
                   to,
                   cc,
                   subject,
