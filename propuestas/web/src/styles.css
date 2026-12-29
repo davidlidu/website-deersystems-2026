@@ -11326,3 +11326,41 @@ button.cp-stat:hover,
 .client-note__body p:last-child {
   margin-bottom: 0;
 }
+
+/* ── Tablas en Markdown (notas, comentarios, respuestas de la IA) */
+.md__table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 8px 0 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+}
+
+.md__table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+
+.md__table th,
+.md__table td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.md__table th {
+  font-weight: 600;
+  color: var(--ink);
+  background: rgba(148, 163, 184, 0.08);
+  white-space: nowrap;
+}
+
+.md__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md__table tbody tr:nth-child(even) td {
+  background: rgba(148, 163, 184, 0.03);
+}
