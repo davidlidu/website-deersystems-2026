@@ -162,6 +162,7 @@ const num = (v: unknown, name: string) => {
 };
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const DATE = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'AAAA-MM-DD' };
+const TIME = { type: 'string', pattern: '^\\d{2}:\\d{2}$', description: 'HH:MM, hora de Bogotá' };
 const STATUS = { type: 'string', enum: [...db.TASK_STATUSES] };
 const SIDE = { type: 'string', enum: ['deersystems', 'cliente'] };
 const CLIENT_ASSIGNEE =
@@ -212,6 +213,18 @@ const meetingRow = (m: any) => ({
   client: m.clientName,
   meetUrl: m.meetUrl,
   summary: typeof m.summary === 'string' ? m.summary.slice(0, 600) : undefined,
+});
+
+/** El borrador de una reunión (lo que la IA propone) para revisarlo antes de aprobar. */
+const draftOf = (m: any) => ({
+  ...meetingRow(m),
+  summary: m.summary,
+  agreements: m.agreements,
+  proposedTasks: m.proposedTasks,
+  proposedChanges: m.proposedChanges,
+  proposedMeetings: m.proposedMeetings,
+  proposedForms: m.proposedForms,
+  clientPeople: m.clientPeople,
 });
 
 const projectOfTask = (taskId: number) => {
@@ -609,6 +622,579 @@ const TOOLS: Tool[] = [
       return { updated: { id: c.id, name: c.name, contact: c.contact_name, email: c.email, phone: c.phone, docType: c.doc_type, docNumber: c.doc_number, city: c.city, address: c.address } };
     },
   },
+  // ── Reuniones
+  {
+    name: 'check_availability',
+    title: 'Ver disponibilidad',
+    description: 'Revisa en tu Google Calendar si unos horarios están libres (y festivos). Úsalo antes de agendar o mover una reunión. Solo lectura.',
+    inputSchema: schema(
+      {
+        slots: {
+          type: 'array',
+          items: { type: 'object', properties: { date: DATE, time: TIME, durationMinutes: { type: 'integer' } }, required: ['date', 'time'], additionalProperties: false },
+        },
+        excludeMeetingId: { type: 'integer', description: 'Al mover una reunión: no contarla como choque.' },
+      },
+      ['slots'],
+    ),
+    run: async (a) => api('POST', 'calendar/check', { slots: a.slots, excludeMeetingId: a.excludeMeetingId }),
+  },
+  {
+    name: 'schedule_meeting',
+    title: 'Agendar reunión',
+    write: true,
+    description:
+      'Agenda una reunión en Google Calendar con Meet y envía las invitaciones. Con projectId es una reunión del proyecto (invita al cliente salvo includeClient=false). Sin projectId es una llamada comercial (kind: discovery, proposal o cliente) con clientId o con company/contact/email de un prospecto. tentative=true la deja como reserva que el cliente confirma. Revisa antes con check_availability. Envía correos reales: úsalo cuando te lo pidan.',
+    inputSchema: schema(
+      {
+        projectId: { type: 'integer' },
+        kind: { type: 'string', enum: ['discovery', 'proposal', 'cliente'], description: 'Solo sin projectId.' },
+        clientId: { type: 'integer', description: 'Solo sin projectId.' },
+        company: { type: 'string', description: 'Prospecto sin cliente: empresa.' },
+        contact: { type: 'string', description: 'Prospecto sin cliente: nombre.' },
+        email: { type: 'string', description: 'Prospecto sin cliente: correo.' },
+        proposalId: { type: 'integer' },
+        title: { type: 'string' },
+        date: DATE,
+        time: TIME,
+        durationMinutes: { type: 'integer' },
+        agenda: { type: 'string' },
+        team: { type: 'array', items: { type: 'integer' }, description: 'Ids de list_team a invitar.' },
+        guests: { type: 'array', items: { type: 'string' }, description: 'Otros correos a invitar.' },
+        includeClient: { type: 'boolean' },
+        phaseId: { type: 'integer' },
+        taskId: { type: 'integer', description: 'Tarea del plan que es esta reunión.' },
+        tentative: { type: 'boolean' },
+      },
+      ['title', 'date', 'time'],
+    ),
+    run: async (a) => {
+      const body: Args = {};
+      for (const k of ['kind', 'clientId', 'company', 'contact', 'email', 'proposalId', 'title', 'date', 'time', 'durationMinutes', 'agenda', 'team', 'guests', 'includeClient', 'phaseId', 'taskId', 'tentative'])
+        if (a[k] !== undefined) body[k] = a[k];
+      const m = a.projectId ? await api<any>('POST', `projects/${num(a.projectId, 'projectId')}/meetings/schedule`, body) : await api<any>('POST', 'meetings/sales', body);
+      return { created: { ...meetingRow(m), attendees: m.attendees }, url: `${PARTNERS_URL}/reuniones/${m.id}` };
+    },
+  },
+  {
+    name: 'reschedule_meeting',
+    title: 'Mover o editar reunión',
+    write: true,
+    description:
+      'Cambia fecha, hora, duración, título o invitados de una reunión que aún no ocurre (también en Calendar). attendees es la lista COMPLETA de correos invitados (sin ella se conservan los actuales). notify=false no avisa a los invitados.',
+    inputSchema: schema(
+      { meetingId: { type: 'integer' }, date: DATE, time: TIME, durationMinutes: { type: 'integer' }, title: { type: 'string' }, attendees: { type: 'array', items: { type: 'string' } }, notify: { type: 'boolean' } },
+      ['meetingId'],
+    ),
+    run: async (a) => {
+      const id = num(a.meetingId, 'meetingId');
+      const m = await api<any>('GET', `meetings/${id}`);
+      const start = new Date(m.startAt);
+      const local = new Date(start.getTime() - 5 * 3600_000).toISOString();
+      const minutes = Math.round((Date.parse(m.endAt) - start.getTime()) / 60_000) || 45;
+      const r = await api<any>('POST', `meetings/${id}/update`, {
+        date: a.date ?? local.slice(0, 10),
+        time: a.time ?? local.slice(11, 16),
+        durationMinutes: a.durationMinutes ?? minutes,
+        title: a.title ?? m.title,
+        attendees: Array.isArray(a.attendees) ? a.attendees : (m.attendees ?? []).map((x: any) => x.email),
+        notify: a.notify !== false,
+      });
+      return { updated: { ...meetingRow(r), endAt: r.endAt, attendees: r.attendees } };
+    },
+  },
+  {
+    name: 'cancel_meeting',
+    title: 'Cancelar reunión',
+    write: true,
+    description: 'Cancela una reunión que aún no ocurre: se borra de Calendar y Google avisa a los invitados. Úsalo solo si te lo piden.',
+    inputSchema: schema({ meetingId: { type: 'integer' } }, ['meetingId']),
+    run: async (a) => api('POST', `meetings/${num(a.meetingId, 'meetingId')}/cancel`, {}),
+  },
+  {
+    name: 'update_meeting',
+    title: 'Ligar reunión',
+    write: true,
+    description: 'Liga una reunión a un proyecto, una fase o una propuesta (null para quitarla).',
+    inputSchema: schema(
+      { meetingId: { type: 'integer' }, projectId: { type: ['integer', 'null'] }, phaseId: { type: ['integer', 'null'] }, proposalId: { type: ['integer', 'null'] } },
+      ['meetingId'],
+    ),
+    run: async (a) => {
+      const body: Args = {};
+      for (const k of ['projectId', 'phaseId', 'proposalId']) if (a[k] !== undefined) body[k] = a[k];
+      if (!Object.keys(body).length) throw new ToolError('No indicaste nada que cambiar.');
+      return { updated: meetingRow(await api<any>('PATCH', `meetings/${num(a.meetingId, 'meetingId')}`, body)) };
+    },
+  },
+  {
+    name: 'add_meeting_notes',
+    title: 'Registrar reunión con notas',
+    write: true,
+    description:
+      'Registra una reunión que no estuvo en Calendar (teléfono, presencial, Zoom) con su transcripción o tus notas (mínimo 50 caracteres). La IA prepara el resumen, los acuerdos y las tareas como borrador para revisar con get_meeting y aprobar con approve_meeting_summary.',
+    inputSchema: schema({ projectId: { type: 'integer' }, title: { type: 'string' }, startAt: { type: 'string', description: 'Fecha y hora ISO; por defecto ahora.' }, transcript: { type: 'string' } }, ['projectId', 'transcript']),
+    run: async (a) => {
+      const m = await api<any>('POST', `projects/${num(a.projectId, 'projectId')}/meetings`, { title: text(a.title), startAt: a.startAt, transcript: text(a.transcript) });
+      return { created: draftOf(m), url: `${PARTNERS_URL}/reuniones/${m.id}` };
+    },
+  },
+  {
+    name: 'generate_meeting_summary',
+    title: 'Generar resumen de reunión',
+    write: true,
+    description:
+      'Genera (o regenera) con IA el borrador del resumen de una reunión no aprobada: resumen, acuerdos, tareas con su responsable, ajustes a entregas y reuniones conversadas. Con transcript, primero reemplaza la transcripción. Regenerar descarta lo editado en el borrador.',
+    inputSchema: schema({ meetingId: { type: 'integer' }, transcript: { type: 'string' } }, ['meetingId']),
+    run: async (a) => {
+      const id = num(a.meetingId, 'meetingId');
+      const m = text(a.transcript) ? await api<any>('POST', `meetings/${id}/transcript`, { transcript: text(a.transcript) }) : await api<any>('POST', `meetings/${id}/generate`, {});
+      return draftOf(m);
+    },
+  },
+  {
+    name: 'approve_meeting_summary',
+    title: 'Aprobar resumen de reunión',
+    write: true,
+    description:
+      'Aprueba el resumen de una reunión: crea las tareas en el proyecto, pide los ajustes a las entregas y, si das recipients, envía el resumen por correo (o lo programa con sendAt). Sin summary/agreements/tasks/changes usa el borrador tal como está (ver get_meeting). Envía correos reales al cliente: confirma con la persona antes.',
+    inputSchema: schema(
+      {
+        meetingId: { type: 'integer' },
+        projectId: { type: 'integer', description: 'Si la reunión aún no tiene proyecto.' },
+        summary: { type: 'string' },
+        agreements: { type: 'array', items: { type: 'string' } },
+        tasks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              description: { type: 'string' },
+              side: SIDE,
+              assigneeId: { type: ['integer', 'null'], description: 'Persona del equipo (tareas de DeerSystems).' },
+              clientAssignee: { type: 'string', description: 'Persona del cliente a cargo (tareas del cliente).' },
+              dueDate: { ...DATE, type: ['string', 'null'] },
+            },
+            required: ['title'],
+            additionalProperties: false,
+          },
+        },
+        changes: { type: 'array', items: { type: 'object', properties: { taskId: { type: 'integer' }, request: { type: 'string' } }, required: ['taskId', 'request'], additionalProperties: false } },
+        recipients: { type: 'array', items: { type: 'string' }, description: 'Correos a los que se envía el resumen. Vacío: no se envía.' },
+        sendAt: { type: 'string', description: 'Fecha y hora ISO para programar el correo.' },
+      },
+      ['meetingId'],
+    ),
+    run: async (a) => {
+      const id = num(a.meetingId, 'meetingId');
+      const m = await api<any>('GET', `meetings/${id}`);
+      const r = await api<any>('POST', `meetings/${id}/approve`, {
+        projectId: a.projectId ?? m.projectId,
+        summary: a.summary ?? m.summary,
+        agreements: a.agreements ?? m.agreements ?? [],
+        tasks: a.tasks ?? m.proposedTasks ?? [],
+        changes: a.changes ?? (m.proposedChanges ?? []).map((c: any) => ({ taskId: c.taskId, request: c.request })),
+        recipients: a.recipients ?? [],
+        sendAt: a.sendAt,
+      });
+      return { approved: meetingRow(r.meeting), tasksCreated: r.tasks, adjusted: r.adjusted, skippedChanges: r.skippedChanges, mail: r.mail };
+    },
+  },
+  {
+    name: 'discard_meeting',
+    title: 'Descartar reunión',
+    write: true,
+    description: 'Descarta una reunión que no se va a resumir (no aprobada). Úsalo solo si te lo piden.',
+    inputSchema: schema({ meetingId: { type: 'integer' } }, ['meetingId']),
+    run: async (a) => ({ discarded: meetingRow(await api<any>('POST', `meetings/${num(a.meetingId, 'meetingId')}/discard`, {})) }),
+  },
+
+  // ── Proyectos, fases y equipo del proyecto
+  {
+    name: 'create_project',
+    title: 'Crear proyecto',
+    write: true,
+    description:
+      'Crea un proyecto con sus fases y tareas. Cliente existente con client.id; uno nuevo con client.name y client.email (se le crea el acceso al portal y le llega el correo de bienvenida). Necesita al menos una tarea. Para un proyecto que sale de una propuesta aprobada, mejor usa la app.',
+    inputSchema: schema(
+      {
+        client: {
+          type: 'object',
+          properties: { id: { type: 'integer' }, name: { type: 'string' }, contactName: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' } },
+          additionalProperties: false,
+        },
+        name: { type: 'string' },
+        scope: { type: 'string', description: 'Alcance aprobado (Markdown). Sin valores: el equipo lo ve.' },
+        startDate: DATE,
+        endDate: DATE,
+        phases: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              tasks: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { title: { type: 'string' }, description: { type: 'string' }, side: SIDE, startDate: DATE, dueDate: DATE, clientDelivery: { type: 'boolean' }, assigneeId: { type: 'integer' }, clientAssignee: { type: 'string' } },
+                  required: ['title'],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ['name', 'tasks'],
+            additionalProperties: false,
+          },
+        },
+      },
+      ['client', 'name', 'phases'],
+    ),
+    run: async (a) => {
+      const r = await api<any>('POST', 'projects', {
+        client: a.client,
+        project: { name: text(a.name), scope: text(a.scope), startDate: a.startDate, endDate: a.endDate },
+        phases: a.phases,
+      });
+      return {
+        created: { id: r.project.id, name: r.project.name, clientId: r.client.id, client: r.client.name, progress: r.project.progress },
+        clientMail: r.mail,
+        ...(r.password ? { note: 'Se creó el acceso al portal del cliente; la contraseña va en el correo de bienvenida.' } : {}),
+        url: `${PARTNERS_URL}/proyectos/${r.project.id}`,
+      };
+    },
+  },
+  {
+    name: 'update_project',
+    title: 'Actualizar proyecto',
+    write: true,
+    description:
+      'Cambia nombre, estado (activo, pausado, finalizado), fechas o alcance de un proyecto. Al editar el alcance indica scopeReason: queda en el histórico. Finalizarlo cancela las reuniones que faltaban. Solo manda lo que cambia.',
+    inputSchema: schema(
+      {
+        projectId: { type: 'integer' },
+        name: { type: 'string' },
+        status: { type: 'string', enum: ['activo', 'pausado', 'finalizado'] },
+        startDate: DATE,
+        endDate: DATE,
+        scope: { type: 'string' },
+        scopeReason: { type: 'string' },
+      },
+      ['projectId'],
+    ),
+    run: async (a) => {
+      const body: Args = {};
+      for (const k of ['name', 'status', 'startDate', 'endDate', 'scope', 'scopeReason']) if (a[k] !== undefined) body[k] = a[k];
+      if (!Object.keys(body).length) throw new ToolError('No indicaste nada que cambiar.');
+      const r = await api<any>('PATCH', `projects/${num(a.projectId, 'projectId')}`, body);
+      const p = r.project ?? r;
+      return { updated: { id: p.id, name: p.name, status: p.status, startDate: p.startDate ?? p.start_date, endDate: p.endDate ?? p.end_date } };
+    },
+  },
+  {
+    name: 'add_phase',
+    title: 'Agregar fase',
+    write: true,
+    description: 'Agrega una fase al final del plan de un proyecto.',
+    inputSchema: schema({ projectId: { type: 'integer' }, name: { type: 'string' } }, ['projectId', 'name']),
+    run: async (a) => ({ created: await api('POST', `projects/${num(a.projectId, 'projectId')}/phases`, { name: text(a.name) }) }),
+  },
+  {
+    name: 'rename_phase',
+    title: 'Renombrar fase',
+    write: true,
+    description: 'Cambia el nombre de una fase (ids en get_project).',
+    inputSchema: schema({ phaseId: { type: 'integer' }, name: { type: 'string' } }, ['phaseId', 'name']),
+    run: async (a) => api('PATCH', `phases/${num(a.phaseId, 'phaseId')}`, { name: text(a.name) }),
+  },
+  {
+    name: 'delete_task',
+    title: 'Borrar tarea',
+    write: true,
+    description: 'Borra una tarea del proyecto con sus comentarios. No se puede deshacer: úsalo solo si te lo piden.',
+    inputSchema: schema({ taskId: { type: 'integer' } }, ['taskId']),
+    run: async (a) => ({ deleted: true, progress: (await api<any>('DELETE', `tasks/${num(a.taskId, 'taskId')}`)).progress }),
+  },
+  {
+    name: 'set_project_people',
+    title: 'Equipo del proyecto',
+    write: true,
+    description:
+      'Reemplaza la lista de personas del proyecto (de DeerSystems y del cliente) con su rol y habilidades. Son los nombres que se usan como clientAssignee y para repartir tareas. Manda la lista COMPLETA: parte de "people" en get_project. lead=true marca al orquestador.',
+    inputSchema: schema(
+      {
+        projectId: { type: 'integer' },
+        people: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { name: { type: 'string' }, side: SIDE, skills: { type: 'string' }, accountId: { type: ['integer', 'null'], description: 'Cuenta del equipo (list_team), si la tiene.' }, lead: { type: 'boolean' } },
+            required: ['name', 'side'],
+            additionalProperties: false,
+          },
+        },
+      },
+      ['projectId', 'people'],
+    ),
+    run: async (a) => {
+      const people = (a.people as Args[]).map((p, i) => ({ key: `p${i + 1}`, skills: '', accountId: null, lead: false, ...p }));
+      const r = await api<any>('PUT', `projects/${num(a.projectId, 'projectId')}/people`, { people });
+      return { people: r.people.map((x: any) => ({ name: x.name, side: x.side, skills: x.skills, lead: x.lead || undefined, accountId: x.accountId ?? undefined })) };
+    },
+  },
+
+  // ── Clientes y accesos
+  {
+    name: 'create_client',
+    title: 'Crear cliente',
+    write: true,
+    description: 'Crea un cliente sin acceso al portal (p. ej. para una cuenta de cobro). El acceso se le da después con add_client_access. Revisa antes con list_clients que no exista.',
+    inputSchema: schema(
+      {
+        name: { type: 'string' },
+        contactName: { type: 'string' },
+        email: { type: 'string' },
+        phone: { type: 'string' },
+        docType: { type: 'string', enum: ['NIT', 'CC', 'CE', 'Pasaporte'] },
+        docNumber: { type: 'string' },
+        city: { type: 'string' },
+        address: { type: 'string' },
+      },
+      ['name'],
+    ),
+    run: async (a) => {
+      const c = await api<any>('POST', 'clients', a);
+      return { created: { id: c.id, name: c.name, email: c.email }, url: `${PARTNERS_URL}/clientes/${c.id}` };
+    },
+  },
+  {
+    name: 'add_client_access',
+    title: 'Dar acceso al portal',
+    write: true,
+    description:
+      'Da acceso al portal a una persona del cliente: crea su cuenta y, salvo notify=false, le envía el correo de bienvenida con su contraseña. Si el cliente aún no tiene cuenta principal, esta lo es. Envía un correo real: úsalo cuando te lo pidan.',
+    inputSchema: schema(
+      {
+        clientId: { type: 'integer' },
+        name: { type: 'string' },
+        email: { type: 'string' },
+        notify: { type: 'boolean' },
+        allProjects: { type: 'boolean', description: 'Por defecto true. Con false, solo los proyectos de projectIds.' },
+        projectIds: { type: 'array', items: { type: 'integer' } },
+        billing: { type: 'boolean', description: 'Ve cuentas de cobro y pagos.' },
+        ownTasks: { type: 'boolean', description: 'Solo ve sus tareas (equipo del cliente en un proyecto compartido).' },
+      },
+      ['clientId', 'name', 'email'],
+    ),
+    run: async (a) => {
+      const id = num(a.clientId, 'clientId');
+      const hasPrimary = !!(await api<any>('GET', `clients/${id}`)).account;
+      const r = hasPrimary
+        ? await api<any>('POST', `clients/${id}/accounts`, {
+            name: text(a.name),
+            email: text(a.email),
+            notify: a.notify !== false,
+            allProjects: a.allProjects !== false,
+            projectIds: a.projectIds,
+            billing: a.billing === true,
+            ownTasks: a.ownTasks === true,
+          })
+        : await api<any>('POST', `clients/${id}/access`, { email: text(a.email), notify: a.notify !== false });
+      return { account: r.account ?? { email: text(a.email) }, mail: r.mail, note: 'La contraseña va en el correo de bienvenida; si no salió, genera una nueva desde la ficha del cliente.' };
+    },
+  },
+
+  // ── Cuentas de cobro y abonos
+  {
+    name: 'list_invoices',
+    title: 'Listar cuentas de cobro',
+    description: 'Cuentas de cobro (de un cliente o proyecto, o todas): número, fechas, total, lo abonado, si está pagada, anulada o enviada. Solo lectura.',
+    inputSchema: schema({ clientId: { type: 'integer' }, projectId: { type: 'integer' }, unpaidOnly: { type: 'boolean' } }),
+    run: async (a) => {
+      const q = new URLSearchParams();
+      if (a.clientId) q.set('clientId', String(num(a.clientId, 'clientId')));
+      if (a.projectId) q.set('projectId', String(num(a.projectId, 'projectId')));
+      const list = await api<any[]>('GET', `invoices${q.size ? `?${q}` : ''}`);
+      return list.filter((i) => !a.unpaidOnly || (!i.paid && i.status !== 'anulada')).slice(0, 200);
+    },
+  },
+  {
+    name: 'create_invoice',
+    title: 'Crear cuenta de cobro',
+    write: true,
+    description:
+      'Crea una cuenta de cobro (número consecutivo automático si no lo das). No la envía: el PDF y el envío se hacen desde la app (te devuelvo el enlace). En USD necesita exchangeRate (TRM). paymentId la liga a una cuota del plan de pagos (get_payments).',
+    inputSchema: schema(
+      {
+        clientId: { type: 'integer' },
+        projectId: { type: 'integer' },
+        number: { type: 'string' },
+        date: DATE,
+        dueDate: DATE,
+        currency: { type: 'string', enum: ['COP', 'USD'] },
+        exchangeRate: { type: 'number' },
+        notes: { type: 'string' },
+        paymentId: { type: 'integer' },
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { description: { type: 'string' }, quantity: { type: 'number' }, unit: { type: 'string' }, unitPrice: { type: 'number' } },
+            required: ['description', 'quantity', 'unitPrice'],
+            additionalProperties: false,
+          },
+        },
+      },
+      ['clientId', 'items'],
+    ),
+    run: async (a) => {
+      const r = await api<any>('POST', 'invoices', a);
+      return { created: { id: r.id, number: r.number, date: r.date, dueDate: r.dueDate, total: r.total, totalCop: r.totalCop, currency: r.currency }, url: `${PARTNERS_URL}/facturacion` };
+    },
+  },
+  {
+    name: 'void_invoice',
+    title: 'Anular o reactivar cuenta de cobro',
+    write: true,
+    description: 'Anula una cuenta de cobro (el número queda usado y deja de contar en el saldo) o la reactiva con void=false. Úsalo solo si te lo piden.',
+    inputSchema: schema({ invoiceId: { type: 'integer' }, void: { type: 'boolean' } }, ['invoiceId']),
+    run: async (a) => {
+      const r = await api<any>('PATCH', `invoices/${num(a.invoiceId, 'invoiceId')}`, { status: a.void === false ? 'emitida' : 'anulada' });
+      return { updated: { id: r.id, number: r.number, status: r.status } };
+    },
+  },
+  {
+    name: 'record_payment',
+    title: 'Registrar abono',
+    write: true,
+    description:
+      'Registra un pago recibido del cliente (abono), aplicado a una cuenta de cobro (invoiceId) o repartido entre varias (invoiceIds). En USD da trm o amountCop. Cuenta en el saldo del cliente.',
+    inputSchema: schema(
+      {
+        clientId: { type: 'integer' },
+        projectId: { type: 'integer' },
+        invoiceId: { type: 'integer' },
+        invoiceIds: { type: 'array', items: { type: 'integer' } },
+        amount: { type: 'number' },
+        currency: { type: 'string', enum: ['COP', 'USD'] },
+        trm: { type: 'number' },
+        amountCop: { type: 'number' },
+        date: DATE,
+        method: { type: 'string', description: 'Transferencia, Efectivo, Tarjeta… Por defecto Transferencia.' },
+        notes: { type: 'string' },
+      },
+      ['clientId', 'amount'],
+    ),
+    run: async (a) => {
+      const r = await api<any>('POST', 'receipts', a);
+      return { created: { id: r.id, number: r.number, date: r.date, amount: r.amount, currency: r.currency, amountCop: r.amountCop, invoiceId: r.invoiceId } };
+    },
+  },
+
+  // ── Formularios
+  {
+    name: 'list_forms',
+    title: 'Listar formularios',
+    description: 'Formularios guardados (plantillas) con sus preguntas y los últimos enlaces enviados a clientes con su estado. Solo lectura.',
+    inputSchema: schema({}),
+    run: async () => {
+      const r = await api<any>('GET', 'forms');
+      return { forms: r.forms, recentLinks: (r.links ?? []).slice(0, 50) };
+    },
+  },
+  {
+    name: 'create_form',
+    title: 'Crear formulario',
+    write: true,
+    description:
+      'Guarda un formulario (plantilla) para enviárselo a clientes. Con brief, la IA lo redacta a partir de lo que necesitas saber; con def lo guardas tal cual. Tipos de pregunta: texto, parrafo, email, telefono, numero, fecha, url, unica, multiple, lista, sino, escala, archivo, seccion. Con formId actualiza uno existente.',
+    inputSchema: schema(
+      {
+        formId: { type: 'integer' },
+        brief: { type: 'string', description: 'Qué necesitas averiguar o recoger del cliente.' },
+        def: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            description: { type: 'string' },
+            allowFiles: { type: 'boolean' },
+            comments: { type: 'boolean' },
+            fields: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { type: { type: 'string' }, label: { type: 'string' }, help: { type: 'string' }, required: { type: 'boolean' }, options: { type: 'array', items: { type: 'string' } } },
+                required: ['type', 'label'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['title', 'fields'],
+          additionalProperties: false,
+        },
+      },
+    ),
+    run: async (a) => {
+      let def = a.def as Args | undefined;
+      if (!def) {
+        if (!text(a.brief)) throw new ToolError('Da un brief o la definición del formulario (def).');
+        const d = await api<any>('POST', 'forms/draft', { brief: text(a.brief) });
+        def = d.def ?? d;
+      }
+      const f = a.formId ? await api<any>('PUT', `forms/${num(a.formId, 'formId')}`, { def }) : await api<any>('POST', 'forms', { def });
+      return { saved: f };
+    },
+  },
+  {
+    name: 'send_form',
+    title: 'Enviar formulario',
+    write: true,
+    description:
+      'Envía un formulario guardado a un cliente: crea su enlace y, si das correos en to, se lo manda por correo. Devuelve el enlace para compartirlo por otro medio. Envía correos reales: úsalo cuando te lo pidan.',
+    inputSchema: schema({ formId: { type: 'integer' }, clientId: { type: 'integer' }, projectId: { type: 'integer' }, to: { type: 'array', items: { type: 'string' } } }, ['formId', 'clientId']),
+    run: async (a) => api('POST', `forms/${num(a.formId, 'formId')}/send`, { clientId: a.clientId, projectId: a.projectId, to: a.to ?? [] }),
+  },
+
+  // ── Documentación del cliente
+  {
+    name: 'add_client_documents',
+    title: 'Agregar documentos del cliente',
+    write: true,
+    description:
+      'Agrega archivos de tu Google Drive (por su id de Drive) a la documentación del cliente. shared=true los deja visibles para el cliente en su portal. Ids de Drive: con el conector de Google Drive.',
+    inputSchema: schema(
+      {
+        clientId: { type: 'integer' },
+        driveFileIds: { type: 'array', items: { type: 'string' } },
+        projectId: { type: 'integer' },
+        category: { type: 'string', enum: ['contrato', 'rut', 'legal', 'presentacion', 'propuesta', 'informe', 'factura', 'tecnico', 'otro'] },
+        shared: { type: 'boolean' },
+      },
+      ['clientId', 'driveFileIds'],
+    ),
+    run: async (a) => {
+      const docs = await api<any[]>('POST', `clients/${num(a.clientId, 'clientId')}/documents/drive`, {
+        fileIds: a.driveFileIds,
+        projectId: a.projectId,
+        category: a.category,
+        visibility: a.shared === true ? 'shared' : 'internal',
+      });
+      return { added: docs.map((d) => ({ id: d.id, name: d.name, category: d.category, visibility: d.visibility, url: d.url })) };
+    },
+  },
+  {
+    name: 'share_client_document',
+    title: 'Enlace público de un documento',
+    write: true,
+    description: 'Crea (o quita con off=true) el enlace público de un documento del cliente, para compartirlo con quien no tiene cuenta en el portal.',
+    inputSchema: schema({ documentId: { type: 'integer' }, off: { type: 'boolean' } }, ['documentId']),
+    run: async (a) => {
+      const id = num(a.documentId, 'documentId');
+      const d = await api<any>(a.off === true ? 'DELETE' : 'POST', `client-documents/${id}/share`, a.off === true ? undefined : {});
+      return { id: d.id, name: d.name, publicUrl: d.publicUrl ?? null };
+    },
+  },
   // ── Propuestas (cotizador en línea)
   {
     name: 'proposal_guide',
@@ -689,6 +1275,8 @@ const INSTRUCTIONS = `Portal de clientes de DeerSystems (agencia de software): c
 - Fechas AAAA-MM-DD, zona horaria de Bogotá. Para ids de proyecto, cliente, tarea o persona usa list_projects, list_clients, search_tasks y list_team.
 - Las acciones quedan en la bitácora a nombre de DeerSystems y disparan los mismos avisos que en la app. Los comentarios son internos salvo que pidan compartirlos con el cliente.
 - Clientes: get_client trae la ficha completa (datos, notas internas, accesos al portal, proyectos y documentos). Lo importante que haya que recordar de un cliente va en sus notas (add_client_note), que el cliente no ve.
+- Reuniones: agenda con check_availability y schedule_meeting. Después de la reunión: generate_meeting_summary (o add_meeting_notes si no estuvo en Calendar), revisa el borrador con get_meeting y apruébalo con approve_meeting_summary.
+- Lo que envía correos al cliente (schedule_meeting, approve_meeting_summary con recipients, send_form, add_client_access, create_project con cliente nuevo) hazlo solo cuando te lo pidan, y confirma los destinatarios.
 - Propuestas comerciales: lee proposal_guide, escribe el contenido.json, valida con generate_proposal (publish=false) hasta que pase y publica con publish=true. Para editar una publicada: get_proposal_content y generate_proposal con su slug y replace=true.`;
 
 function toolList() {
