@@ -13,6 +13,7 @@ import { actor, clientSees, isDelivery, limitedToOwnTasks, optDate, requireOwner
 import { assertFree, bogota, checkSlots, freeForClient } from './availability.ts';
 import * as db from './db.ts';
 import { notify } from './notify.ts';
+import { peopleOf } from './people.ts';
 import { requestChanges } from './reviews.ts';
 import { onScheduled, readSendAt, scheduleMail } from './scheduled.ts';
 
@@ -39,6 +40,48 @@ export interface ProposedTask {
   description: string;
   side: db.Side;
   dueDate: string | null;
+  /** Responsable que se definió en la reunión: alguien del equipo (cuenta) o una persona del cliente (nombre). */
+  assigneeId?: number | null;
+  clientAssignee?: string;
+}
+
+const normName = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+/**
+ * Las personas del cliente a las que se les puede asignar una tarea: las del equipo del proyecto (con su rol), las que
+ * tienen acceso al portal y las que asistieron a la reunión por el lado del cliente.
+ */
+function clientPeopleOf(m: Row): { name: string; role: string }[] {
+  const project = m.project_id ? db.getProject(m.project_id) : undefined;
+  const clientId = project?.client_id ?? m.client_id;
+  const out: { name: string; role: string }[] = [];
+  const add = (name: string | null | undefined, role = '') => {
+    const n = (name ?? '').trim();
+    if (!n || n.includes('@')) return;
+    const found = out.find((x) => normName(x.name) === normName(n));
+    if (found) found.role ||= role;
+    else out.push({ name: n, role });
+  };
+  for (const p of project ? peopleOf(project) : []) if (p.side === 'cliente') add(p.name, p.skills);
+  for (const a of clientId ? db.listClientAccounts(clientId) : []) if (a.active) add(a.name, 'acceso al portal');
+  for (const a of parse<Attendee[]>(m.attendees, [])) if (a.side === 'cliente') add(a.name, 'asistió a la reunión');
+  return out.slice(0, 40);
+}
+
+/** El nombre que dijo la IA, tal como está en la lista (completo o, si no hay duda, solo el nombre de pila). */
+function matchName<T>(said: unknown, list: T[], nameOf: (x: T) => string): T | null {
+  const s = normName(String(said ?? ''));
+  if (!s) return null;
+  const exact = list.find((x) => normName(nameOf(x)) === s);
+  if (exact) return exact;
+  const first = list.filter((x) => normName(nameOf(x)).split(' ')[0] === s.split(' ')[0]);
+  return first.length === 1 ? first[0] : null;
 }
 
 /** Ajustes que el cliente pidió en la reunión sobre una entrega que ya existe (en revisión o completada). */
@@ -502,6 +545,8 @@ function view(m: Row, v: Viewer) {
           pendingAttendees: parse<string[]>(m.pending_attendees, []),
           proposedTasks: parse<ProposedTask[]>(m.proposed_tasks, []),
           proposedForms: parse<ProposedForm[]>(m.proposed_forms, []),
+          // A quién del cliente se le pueden asignar las tareas del resumen.
+          clientPeople: clientPeopleOf(m).map((p) => p.name),
           proposedMeetings: parse<ProposedMeeting[]>(m.proposed_meetings, []),
           proposedChanges: parse<ProposedChange[]>(m.proposed_changes, []).flatMap((c) => {
             const t = db.getTask(c.taskId);
@@ -717,6 +762,8 @@ async function generate(m: Row): Promise<void> {
   const date = new Date(m.start_at).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 
   const booked = bookedMeetings(m);
+  const clientPeople = clientPeopleOf(m);
+  const team = db.listTeam().filter((a) => a.active && a.name);
 
   const { data, completion } = await completeJson<{ summary?: unknown; agreements?: unknown; tasks?: unknown; changes?: unknown; forms?: unknown; meetings?: unknown }>({
     profile: 'reuniones',
@@ -735,6 +782,12 @@ ${deliveries.map((t) => `- ${t.id}: ${t.title} [${t.status === 'completada' ? 'a
 Reuniones ya agendadas con este cliente (no las propongas de nuevo):
 ${booked}
 
+Personas del cliente (para "assignee" en las tareas del cliente):
+${clientPeople.map((p) => `- ${p.name}${p.role ? ` (${p.role.slice(0, 120)})` : ''}`).join('\n') || '- ninguna registrada'}
+
+Equipo de DeerSystems (para "assignee" en las tareas de DeerSystems):
+${team.map((a) => `- ${a.name}`).join('\n') || '- ninguno registrado'}
+
 Reunión: «${m.title}» del ${date}.
 Asistentes: ${attendees.map((a) => `${a.name || a.email} (${a.side === 'deersystems' ? 'DeerSystems' : a.side === 'cliente' ? 'cliente' : 'invitado'})`).join(', ') || 'sin datos'}
 
@@ -743,7 +796,7 @@ Devuelve:
   "summary": "Markdown: un párrafo de contexto y luego viñetas con los temas tratados y las decisiones. Máximo 250 palabras.",
   "agreements": ["acuerdo concreto y verificable", "..."],
   "tasks": [
-    { "title": "tarea accionable que empiece con verbo", "description": "qué hay que hacer y para qué, 1-2 frases", "side": "deersystems | cliente", "dueDate": "YYYY-MM-DD o null" }
+    { "title": "tarea accionable que empiece con verbo", "description": "qué hay que hacer y para qué, 1-2 frases", "side": "deersystems | cliente", "assignee": "nombre de la persona responsable, tal como aparece en las listas de arriba, o \"\"", "dueDate": "YYYY-MM-DD o null" }
   ],
   "changes": [
     { "taskId": 12, "request": "los ajustes que el cliente pidió sobre esa entrega, concretos y en viñetas si son varios" }
@@ -764,6 +817,7 @@ Reglas:
 - Solo tareas con un compromiso claro en la conversación. Nada inventado ni genérico.
 - "side" es "cliente" si el compromiso lo asumió el cliente (enviar información, aprobar, dar accesos, pagar…); si no, "deersystems".
 - Si se habló de una tarea que ya está abierta, no la crees de nuevo.
+- "assignee": quién quedó a cargo según la conversación («Laura me envía el listado», «eso lo revisa Andrés»). Usa el nombre exacto de la lista del lado que corresponda (personas del cliente o equipo de DeerSystems). Si no quedó claro quién, o no está en la lista, """". No adivines.
 - "changes": solo cuando el cliente pidió cambios, correcciones o ajustes sobre una de las ENTREGAS listadas arriba (usa su id). Un ajuste a una entrega existente va en "changes", no como tarea nueva. Si el cliente la aprobó o no pidió cambios, no la incluyas. Si no hay, [].
 - Convierte las fechas relativas ("el viernes", "en dos semanas") a YYYY-MM-DD tomando como referencia el ${date}. Si no se dijo fecha, null.
 - No incluyas comentarios internos ni opiniones sobre el cliente: este texto lo leerá el cliente.
@@ -785,6 +839,11 @@ ${m.transcript.slice(0, 400_000)}
       side: (t?.side === 'cliente' ? 'cliente' : 'deersystems') as db.Side,
       dueDate: optDate(t?.dueDate) ?? null,
     }))
+    .map((t, i) => {
+      const said = (Array.isArray(data.tasks) ? (data.tasks[i] as Record<string, unknown>) : null)?.assignee;
+      if (t.side === 'cliente') return { ...t, clientAssignee: matchName(said, clientPeople, (p) => p.name)?.name ?? '' };
+      return { ...t, assigneeId: matchName(said, team, (a) => a.name)?.id ?? null };
+    })
     .filter((t) => t.title);
   const deliveryIds = new Set(deliveries.map((t) => t.id));
   const changes: ProposedChange[] = (Array.isArray(data.changes) ? data.changes : [])
@@ -1174,13 +1233,15 @@ function summaryMail(
   m: Row,
   project: db.Project | undefined,
   to: string,
-  content: { summary: string; agreements: string[]; tasks: { title: string; side: db.Side; dueDate: string | null }[]; changes?: ProposedChange[] },
+  content: { summary: string; agreements: string[]; tasks: { title: string; side: db.Side; dueDate: string | null; clientAssignee?: string }[]; changes?: ProposedChange[] },
 ) {
   const date = new Date(m.start_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Bogota' });
   const day = (iso: string) =>
     new Date(`${iso}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
   const bullets = (side: db.Side) =>
-    content.tasks.filter((t) => t.side === side).map((t) => (t.dueDate ? `${t.title} · para el ${day(t.dueDate)}` : t.title));
+    content.tasks
+      .filter((t) => t.side === side)
+      .map((t) => [t.title, t.side === 'cliente' && t.clientAssignee ? `a cargo de ${t.clientAssignee}` : '', t.dueDate ? `para el ${day(t.dueDate)}` : ''].filter(Boolean).join(' · '));
   // Sin proyecto (reunión con cliente): el nombre del cliente y, si tiene cuenta, el enlace al portal.
   const clientId = project?.client_id ?? m.client_id;
   const hasPortal = !!clientId && !!db.getClientAccount(clientId);
@@ -1216,6 +1277,7 @@ function readContent(body: Record<string, unknown>) {
         description: str(t.description, 2000),
         side: (t.side === 'cliente' ? 'cliente' : 'deersystems') as db.Side,
         assigneeId: t.side !== 'cliente' && team.has(Number(t.assigneeId)) ? Number(t.assigneeId) : null,
+        clientAssignee: t.side === 'cliente' ? str(t.clientAssignee, 120) : '',
         dueDate: optDate(t.dueDate) ?? null,
       }))
       .filter((t) => t.title)
@@ -2179,6 +2241,7 @@ ${context}
                 description: t.description,
                 side: t.side,
                 assigneeId: t.assigneeId,
+                clientAssignee: t.clientAssignee,
                 startDate: null,
                 dueDate: t.dueDate,
                 position: db.nextTaskPosition(project.id),
