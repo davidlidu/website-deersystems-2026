@@ -11241,3 +11241,88 @@ button.cp-stat:hover,
   background: var(--bg, #061a22);
   color: var(--ink);
 }
+
+/* ── Notas del cliente (ficha del cliente) */
+.client-notes > .hint {
+  margin: -4px 0 12px;
+}
+
+.client-notes__new {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.client-notes__new textarea,
+.client-note__edit textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.client-notes__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.client-notes__actions .check {
+  margin-right: auto;
+}
+
+.client-notes__list {
+  display: grid;
+  gap: 10px;
+}
+
+.client-note {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.client-note.is-pinned {
+  border-color: rgba(126, 217, 87, 0.45);
+  background: linear-gradient(135deg, rgba(126, 217, 87, 0.07), transparent 60%), var(--surface);
+}
+
+.client-note__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.client-note__head .mono {
+  font-size: 0.75rem;
+  color: var(--mute);
+}
+
+.client-note__pin {
+  color: var(--verde);
+  font-weight: 600;
+}
+
+.client-note__tools {
+  display: flex;
+  gap: 4px;
+}
+
+.client-note__body {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.client-note__edit {
+  display: grid;
+  gap: 8px;
+}
+
+.client-note__body > :first-child > :last-child,
+.client-note__body p:last-child {
+  margin-bottom: 0;
+}

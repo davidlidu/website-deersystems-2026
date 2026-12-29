@@ -11,6 +11,7 @@ import { StatementPdfDialog, type StatementClient } from './billing/StatementDoc
 import { ProjectCard } from './Home';
 import { ClientPeople, type ClientAccount } from './ClientPeople';
 import { AskAi } from './ClientAsk';
+import { ClientNotes } from './ClientNotes';
 import { AnswersDialog, LinkList, type LinkSummary } from './Forms';
 import { ClientDocs } from './ClientDocs';
 
@@ -512,6 +513,7 @@ export function ClientPage({ me, id }: { me: Me; id: number }) {
       ) : (
         <>
       {owner && <AskAi clientId={c.id} />}
+      {owner && <ClientNotes clientId={c.id} />}
       <section className="section">
         <div className="section__head">
           <h2>Proyectos</h2>

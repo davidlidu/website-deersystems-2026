@@ -6,6 +6,7 @@ import type { Viewer } from './auth.ts';
 import { projectPlan, statement } from './billing.ts';
 import { requireOwner, str } from './common.ts';
 import * as db from './db.ts';
+import { listClientNotes } from './clientNotes.ts';
 import { clientFormsText } from './forms.ts';
 
 /**
@@ -51,6 +52,13 @@ export function clientContext(clientId: number, owner: Viewer): string {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
   out.push(`HOY: ${today}`);
   out.push(`# CLIENTE: ${c.name}`, `Contacto: ${c.contact_name || '—'} · ${c.email || 'sin correo'} · ${c.phone || 'sin teléfono'}${c.city ? ` · ${c.city}` : ''}`);
+
+  // Notas internas del cliente: lo importante que el equipo dejó anotado (las fijadas primero).
+  const notes = listClientNotes(clientId);
+  if (notes.length) {
+    out.push('', '## NOTAS INTERNAS DEL CLIENTE');
+    for (const n of notes.slice(0, 40)) out.push(`- ${n.pinned ? '[fijada] ' : ''}${fecha(n.created_at)} · ${n.author_name}: ${cut(n.body, 1500)}`);
+  }
 
   // Proyectos y tareas
   const projects = db.listProjects(clientId);
@@ -145,10 +153,10 @@ export function clientContext(clientId: number, owner: Viewer): string {
   return text.length > 90_000 ? `${text.slice(0, 90_000)}\n[…contexto recortado…]` : text;
 }
 
-const SYSTEM = `Eres el asistente interno de DeerSystems (agencia colombiana de software, automatización e IA). Le respondes a David, el dueño, preguntas sobre UN cliente usando SOLO el contexto que te entrego (proyectos, tareas, reuniones con resúmenes y transcripciones, formularios, avances, bitácora y pagos).
+const SYSTEM = `Eres el asistente interno de DeerSystems (agencia colombiana de software, automatización e IA). Le respondes a David, el dueño, preguntas sobre UN cliente usando SOLO el contexto que te entrego (notas internas del cliente, proyectos, tareas, reuniones con resúmenes y transcripciones, formularios, avances, bitácora y pagos).
 Reglas:
 - Responde en español, directo y breve: primero la respuesta, luego el detalle en viñetas si hace falta.
-- Cita de dónde sale cada dato entre corchetes, p. ej. [Reunión «Kickoff» · 12 nov 2026], [Formulario «Onboarding»], [Tarea], [Pagos].
+- Cita de dónde sale cada dato entre corchetes, p. ej. [Reunión «Kickoff» · 12 nov 2026], [Formulario «Onboarding»], [Tarea], [Nota], [Pagos].
 - Si algo no está en el contexto, dilo: «No está registrado». No inventes fechas, valores ni acuerdos.
 - Fechas en formato «12 de noviembre». Valores en pesos con puntos de miles.
 - Si te piden el estado del cliente: avance de cada proyecto, qué le toca a cada parte, lo último hablado, próxima reunión y pagos pendientes.`;

@@ -37,7 +37,7 @@ export function AskAi({ clientId }: { clientId: number }) {
             </button>
           )}
         </div>
-        <p className="hint">Responde con lo guardado en su espacio: proyectos y tareas, reuniones (resúmenes, acuerdos y transcripciones), formularios, avances y pagos.</p>
+        <p className="hint">Responde con lo guardado en su espacio: notas del cliente, proyectos y tareas, reuniones (resúmenes, acuerdos y transcripciones), formularios, avances y pagos.</p>
         <div className="ask__quick">
           {QUICK.map((q) => (
             <button key={q} className="mail-var" disabled={busy} onClick={() => ask(q)}>
