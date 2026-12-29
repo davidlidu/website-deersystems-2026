@@ -357,6 +357,8 @@ interface DraftTask {
   description: string;
   side: Side;
   assigneeId: number | null;
+  /** Persona del cliente a cargo (solo en las tareas del cliente). */
+  clientAssignee: string;
   dueDate: string;
 }
 
@@ -390,7 +392,16 @@ export function MeetingReviewPage({ id }: { id: number }) {
     setAgreements(data.agreements ?? []);
     setChanges((data.proposedChanges ?? []).map((c) => ({ taskId: c.taskId, title: c.title, round: c.round, request: c.request, include: true })));
     setTasks(
-      (data.proposedTasks ?? []).map((t) => ({ key: key(), include: true, title: t.title, description: t.description, side: t.side, assigneeId: null, dueDate: t.dueDate ?? '' })),
+      (data.proposedTasks ?? []).map((t) => ({
+        key: key(),
+        include: true,
+        title: t.title,
+        description: t.description,
+        side: t.side,
+        assigneeId: t.side === 'deersystems' ? (t.assigneeId ?? null) : null,
+        clientAssignee: t.side === 'cliente' ? (t.clientAssignee ?? '') : '',
+        dueDate: t.dueDate ?? '',
+      })),
     );
     // Por defecto: la cuenta principal del cliente y los participantes que no son de DeerSystems.
     setRecipients(
@@ -827,7 +838,7 @@ export function MeetingReviewPage({ id }: { id: number }) {
                     <input value={t.title} onChange={(e) => setTask(t.key, { title: e.target.value })} aria-label="Título" />
                   </span>
                   <span className="input">
-                    <select value={t.side} onChange={(e) => setTask(t.key, { side: e.target.value as Side, assigneeId: null })} aria-label="Le toca a">
+                    <select value={t.side} onChange={(e) => setTask(t.key, { side: e.target.value as Side, assigneeId: null, clientAssignee: '' })} aria-label="Le toca a">
                       <option value="deersystems">DeerSystems</option>
                       <option value="cliente">Cliente</option>
                     </select>
@@ -844,6 +855,27 @@ export function MeetingReviewPage({ id }: { id: number }) {
                       </select>
                     </span>
                   )}
+                  {t.side === 'cliente' && (
+                    <span className="input">
+                      <select
+                        value={t.clientAssignee}
+                        aria-label="Persona del cliente"
+                        onChange={(e) => {
+                          if (e.target.value !== '__otra') return setTask(t.key, { clientAssignee: e.target.value });
+                          const name = prompt('Nombre de la persona del cliente a cargo:')?.trim();
+                          if (name) setTask(t.key, { clientAssignee: name.slice(0, 120) });
+                        }}
+                      >
+                        <option value="">Cliente (sin persona)</option>
+                        {[...new Set([...(m.clientPeople ?? []), ...(t.clientAssignee ? [t.clientAssignee] : [])])].map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                        <option value="__otra">+ Otra persona…</option>
+                      </select>
+                    </span>
+                  )}
                   <span className="input">
                     <input type="date" value={t.dueDate} onChange={(e) => setTask(t.key, { dueDate: e.target.value })} aria-label="Entrega" />
                   </span>
@@ -853,7 +885,7 @@ export function MeetingReviewPage({ id }: { id: number }) {
             ))}
             <button
               className="btn btn--outline btn--sm"
-              onClick={() => setTasks([...tasks, { key: key(), include: true, title: '', description: '', side: 'deersystems', assigneeId: null, dueDate: '' }])}
+              onClick={() => setTasks([...tasks, { key: key(), include: true, title: '', description: '', side: 'deersystems', assigneeId: null, clientAssignee: '', dueDate: '' }])}
             >
               + Tarea
             </button>
@@ -902,7 +934,9 @@ export function MeetingReviewPage({ id }: { id: number }) {
               projectId: m.projectId,
               summary,
               agreements: agreements.filter((a) => a.trim()),
-              tasks: loose ? [] : tasks.filter((t) => t.include && t.title.trim()).map((t) => ({ title: t.title, side: t.side, dueDate: t.dueDate || null })),
+              tasks: loose
+                ? []
+                : tasks.filter((t) => t.include && t.title.trim()).map((t) => ({ title: t.title, side: t.side, clientAssignee: t.clientAssignee, dueDate: t.dueDate || null })),
               changes: loose ? [] : changes.filter((c) => c.include && c.request.trim().length >= 5).map((c) => ({ taskId: c.taskId, request: c.request.trim() })),
               to: [...recipients].join(', '),
             }}

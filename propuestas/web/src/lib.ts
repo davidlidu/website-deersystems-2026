@@ -377,7 +377,9 @@ export interface Meeting {
   taskIds?: number[];
   approvedAt?: string | null;
   calendarUrl?: string | null;
-  proposedTasks?: { title: string; description: string; side: Side; dueDate: string | null }[];
+  proposedTasks?: { title: string; description: string; side: Side; dueDate: string | null; assigneeId?: number | null; clientAssignee?: string }[];
+  /** Personas del cliente a las que se les pueden asignar las tareas del resumen (equipo del proyecto, portal y asistentes). */
+  clientPeople?: string[];
   /** Ajustes que el cliente pidió en la reunión sobre entregas que ya existen (detectados por la IA). */
   proposedChanges?: { taskId: number; request: string; title: string; status: TaskStatus; round: number }[];
   /** Formularios que la IA sugiere enviarle al cliente para aclarar o reunir información. */
