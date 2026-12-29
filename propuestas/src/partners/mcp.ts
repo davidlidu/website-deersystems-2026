@@ -1195,6 +1195,38 @@ const TOOLS: Tool[] = [
       return { id: d.id, name: d.name, publicUrl: d.publicUrl ?? null };
     },
   },
+  {
+    name: 'update_project_note',
+    title: 'Editar nota o comentario',
+    write: true,
+    description:
+      'Cambia el texto de una nota del proyecto, un avance o un comentario de tarea (ids en list_updates o get_task). shared=true la deja visible para el cliente; shared=false la vuelve interna. Solo manda lo que cambia.',
+    inputSchema: schema({ noteId: { type: 'integer' }, body: { type: 'string', description: 'Texto nuevo (admite Markdown).' }, shared: { type: 'boolean' } }, ['noteId']),
+    run: async (a) => {
+      const id = num(a.noteId, 'noteId');
+      if (a.body === undefined && typeof a.shared !== 'boolean') throw new ToolError('No indicaste nada que cambiar.');
+      // La ruta pide el texto siempre: si solo cambia la visibilidad, se manda el que ya tiene.
+      let body = a.body === undefined ? '' : text(a.body);
+      if (a.body === undefined) {
+        const current = sqlite.prepare('SELECT body FROM notes WHERE id = ?').get(id) as { body: string } | undefined;
+        if (!current) throw new ToolError('La nota no existe.');
+        body = current.body;
+      }
+      const n = await api<any>('PATCH', `notes/${id}`, { body, ...(typeof a.shared === 'boolean' ? { visibility: a.shared ? 'shared' : 'internal' } : {}) });
+      return { updated: note(n) };
+    },
+  },
+  {
+    name: 'delete_project_note',
+    title: 'Borrar nota o comentario',
+    write: true,
+    description: 'Borra una nota del proyecto, un avance o un comentario de tarea (ids en list_updates o get_task). No se puede deshacer: úsalo solo si te lo piden.',
+    inputSchema: schema({ noteId: { type: 'integer' } }, ['noteId']),
+    run: async (a) => {
+      await api('DELETE', `notes/${num(a.noteId, 'noteId')}`);
+      return { deleted: true };
+    },
+  },
   // ── Propuestas (cotizador en línea)
   {
     name: 'proposal_guide',
