@@ -14,6 +14,30 @@ interface ClientNote {
 /** Las notas largas se muestran recortadas hasta que se abren. */
 const LONG = 420;
 
+/** Recorta en un salto de línea, sin partir una tabla (se muestra completa o no se muestra). */
+function preview(body: string): string | null {
+  if (body.length <= LONG) return null;
+  const lines = body.split('\n');
+  const isRow = (l: string) => /^\s*\|.*\|\s*$/.test(l);
+  let out = '';
+  for (let i = 0; i < lines.length; i++) {
+    if (isRow(lines[i])) {
+      let j = i;
+      while (j < lines.length && isRow(lines[j])) j++;
+      const block = lines.slice(i, j).join('\n');
+      // Una tabla que no cabe: si ya hay algo antes, se corta ahí; si es lo primero, se muestra entera.
+      if (out && out.length + block.length > LONG * 2) break;
+      out += (out ? '\n' : '') + block;
+      i = j - 1;
+    } else {
+      if (out && out.length + lines[i].length > LONG) break;
+      out += (out ? '\n' : '') + (out ? lines[i] : lines[i].slice(0, LONG));
+    }
+    if (out.length >= LONG) break;
+  }
+  return out.length < body.trim().length ? out.trimEnd() : null;
+}
+
 /**
  * Notas internas del cliente (ficha del cliente, solo el administrador): lo importante que hay que tener presente con
  * este cliente. Se pueden fijar arriba, editar y borrar. El cliente no las ve; la IA del cliente sí las lee.
@@ -97,7 +121,8 @@ export function ClientNotes({ clientId }: { clientId: number }) {
         <div className="client-notes__list">
           {shown.map((n) => {
             const isEditing = editing?.id === n.id;
-            const long = n.body.length > LONG && !open.has(n.id);
+            const cut = preview(n.body);
+            const long = !!cut && !open.has(n.id);
             return (
               <article key={n.id} className={`client-note card${n.pinned ? ' is-pinned' : ''}`}>
                 <header className="client-note__head">
@@ -134,8 +159,8 @@ export function ClientNotes({ clientId }: { clientId: number }) {
                   </div>
                 ) : (
                   <div className="client-note__body">
-                    <Markdown text={long ? `${n.body.slice(0, LONG).trimEnd()}…` : n.body} />
-                    {n.body.length > LONG && (
+                    <Markdown text={long ? `${cut}\n\n…` : n.body} />
+                    {!!cut && (
                       <button
                         className="btn btn--ghost btn--sm"
                         onClick={() =>

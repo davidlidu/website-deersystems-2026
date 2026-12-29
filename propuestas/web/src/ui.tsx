@@ -262,7 +262,56 @@ export function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
   let para: string[] = [];
+  // Tabla en Markdown (| a | b |): filas seguidas que empiezan y terminan con «|».
+  let table: string[][] | null = null;
+  const cells = (line: string) =>
+    line
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split(/(?<!\\)\|/)
+      .map((c) => c.trim().replace(/\\\|/g, '|'));
+  const isRule = (row: string[]) => row.length > 0 && row.every((c) => /^:?-{2,}:?$/.test(c));
+  const flushTable = () => {
+    if (!table) return;
+    const rows = table;
+    table = null;
+    const ruleAt = rows.findIndex(isRule);
+    const head = ruleAt === 1 ? rows[0] : null;
+    const align = ruleAt === 1 ? rows[1].map((c) => (c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : 'left') as 'left') : [];
+    const body = rows.filter((r, i) => !isRule(r) && !(head && i === 0));
+    const width = Math.max(head?.length ?? 0, ...body.map((r) => r.length));
+    const fill = (r: string[]) => [...r, ...Array(Math.max(0, width - r.length)).fill('')];
+    blocks.push(
+      <div key={blocks.length} className="md__table">
+        <table>
+          {head && (
+            <thead>
+              <tr>
+                {fill(head).map((c, i) => (
+                  <th key={i} style={align[i] && align[i] !== 'left' ? { textAlign: align[i] } : undefined}>
+                    {inline(c)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+          )}
+          <tbody>
+            {body.map((r, j) => (
+              <tr key={j}>
+                {fill(r).map((c, i) => (
+                  <td key={i} style={align[i] && align[i] !== 'left' ? { textAlign: align[i] } : undefined}>
+                    {inline(c)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>,
+    );
+  };
   const flush = () => {
+    flushTable();
     if (para.length) blocks.push(<p key={blocks.length}>{inline(para.join(' '))}</p>);
     para = [];
     if (list) {
@@ -276,6 +325,13 @@ export function Markdown({ text }: { text: string }) {
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     const ul = /^[-*•]\s+(.*)$/.exec(line);
     const ol = /^\d+[.)]\s+(.*)$/.exec(line);
+    const row = line.length > 1 && line.startsWith('|') && line.endsWith('|');
+    if (row) {
+      if (!table) flush();
+      (table ??= []).push(cells(line));
+      continue;
+    }
+    if (table) flushTable();
     if (!line) flush();
     else if (h) {
       flush();
