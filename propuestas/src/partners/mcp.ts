@@ -197,6 +197,7 @@ function task(t: any, phases?: Map<number, string>) {
   };
 }
 
+const clientNote = (n: any) => ({ id: n.id, pinned: n.pinned, author: n.authorName, createdAt: n.createdAt, updatedAt: n.updatedAt !== n.createdAt ? n.updatedAt : undefined, body: n.body });
 const note = (n: any) => ({ id: n.id, taskId: n.taskId, kind: n.kind, visibility: n.visibility, author: n.authorName, createdAt: n.createdAt, body: n.body });
 
 const meetingRow = (m: any) => ({
@@ -416,6 +417,45 @@ const TOOLS: Tool[] = [
     run: async (a) => formFileForMcp(num(a.fileId, 'fileId')),
   },
   {
+    name: 'get_client',
+    title: 'Ver cliente',
+    description:
+      'Ficha de un cliente: contacto, correo, teléfono, documento (NIT/CC), ciudad, dirección y otros correos; sus notas internas (las fijadas primero); las personas con acceso al portal; sus proyectos y su documentación. Solo lectura.',
+    inputSchema: schema({ clientId: { type: 'integer' } }, ['clientId']),
+    run: async (a) => {
+      const id = num(a.clientId, 'clientId');
+      const [c, notes, docs] = await Promise.all([
+        api<any>('GET', `clients/${id}`),
+        api<any[]>('GET', `clients/${id}/notes`),
+        api<any[]>('GET', `clients/${id}/documents`).catch(() => []),
+      ]);
+      return {
+        id: c.id,
+        name: c.name,
+        contact: c.contact_name,
+        email: c.email,
+        phone: c.phone,
+        docType: c.doc_type,
+        docNumber: c.doc_number,
+        city: c.city,
+        address: c.address,
+        extraEmails: c.extraEmails,
+        notes: notes.map(clientNote),
+        portalAccounts: (c.accounts ?? []).map((x: any) => ({ id: x.id, name: x.name, email: x.email, active: x.active, primary: x.primary, billing: x.billing, lastLoginAt: x.lastLoginAt })),
+        projects: (c.projects ?? []).map((p: any) => ({ id: p.id, name: p.name, status: p.status, progress: p.progress })),
+        documents: docs.slice(0, 60).map((d) => ({ id: d.id, name: d.name, category: d.category, project: d.projectName, note: d.note, url: d.url, createdAt: d.createdAt })),
+        url: `${PARTNERS_URL}/clientes/${c.id}`,
+      };
+    },
+  },
+  {
+    name: 'list_client_notes',
+    title: 'Notas del cliente',
+    description: 'Notas internas de un cliente (las fijadas primero, luego las más recientes). El cliente no las ve. Solo lectura.',
+    inputSchema: schema({ clientId: { type: 'integer' } }, ['clientId']),
+    run: async (a) => (await api<any[]>('GET', `clients/${num(a.clientId, 'clientId')}/notes`)).map(clientNote),
+  },
+  {
     name: 'list_team',
     title: 'Ver equipo',
     description: 'Personas del equipo de DeerSystems (para asignar tareas por id).',
@@ -501,6 +541,74 @@ const TOOLS: Tool[] = [
       return { created: note(n) };
     },
   },
+  {
+    name: 'add_client_note',
+    title: 'Agregar nota del cliente',
+    write: true,
+    description:
+      'Agrega una nota interna en la ficha del cliente (sección «Notas del cliente»): información importante para tener presente (quién decide, cómo prefiere que lo contacten, acuerdos comerciales…). El cliente no la ve. pinned=true la fija arriba.',
+    inputSchema: schema({ clientId: { type: 'integer' }, body: { type: 'string', description: 'Texto (admite Markdown).' }, pinned: { type: 'boolean' } }, ['clientId', 'body']),
+    run: async (a) => {
+      const body = text(a.body);
+      if (!body) throw new ToolError('Escribe la nota.');
+      const n = await api<any>('POST', `clients/${num(a.clientId, 'clientId')}/notes`, { body, pinned: a.pinned === true });
+      return { created: clientNote(n) };
+    },
+  },
+  {
+    name: 'update_client_note',
+    title: 'Editar nota del cliente',
+    write: true,
+    description: 'Cambia el texto de una nota del cliente o la fija/suelta (pinned). Solo manda lo que cambia. El id sale de get_client o list_client_notes.',
+    inputSchema: schema({ noteId: { type: 'integer' }, body: { type: 'string' }, pinned: { type: 'boolean' } }, ['noteId']),
+    run: async (a) => {
+      const patch: Args = {};
+      if (a.body !== undefined) patch.body = text(a.body);
+      if (typeof a.pinned === 'boolean') patch.pinned = a.pinned;
+      if (!Object.keys(patch).length) throw new ToolError('No indicaste nada que cambiar.');
+      return { updated: clientNote(await api<any>('PATCH', `client-notes/${num(a.noteId, 'noteId')}`, patch)) };
+    },
+  },
+  {
+    name: 'delete_client_note',
+    title: 'Borrar nota del cliente',
+    write: true,
+    description: 'Borra una nota del cliente. No se puede deshacer: úsalo solo si te lo piden.',
+    inputSchema: schema({ noteId: { type: 'integer' } }, ['noteId']),
+    run: async (a) => {
+      await api('DELETE', `client-notes/${num(a.noteId, 'noteId')}`);
+      return { deleted: true };
+    },
+  },
+  {
+    name: 'update_client',
+    title: 'Actualizar datos del cliente',
+    write: true,
+    description:
+      'Cambia los datos de la ficha del cliente: nombre, contacto, correo, teléfono y datos de facturación (tipo y número de documento, ciudad, dirección). Solo manda los campos que cambian.',
+    inputSchema: schema(
+      {
+        clientId: { type: 'integer' },
+        name: { type: 'string' },
+        contactName: { type: 'string' },
+        email: { type: 'string', description: 'Correo de acceso y contacto. Debe ser único entre clientes.' },
+        phone: { type: 'string' },
+        docType: { type: 'string', enum: ['NIT', 'CC', 'CE', 'Pasaporte'] },
+        docNumber: { type: 'string' },
+        city: { type: 'string' },
+        address: { type: 'string' },
+      },
+      ['clientId'],
+    ),
+    run: async (a) => {
+      const id = num(a.clientId, 'clientId');
+      const body: Args = {};
+      for (const k of ['name', 'contactName', 'email', 'phone', 'docType', 'docNumber', 'city', 'address']) if (typeof a[k] === 'string') body[k] = text(a[k]);
+      if (!Object.keys(body).length) throw new ToolError('No indicaste nada que cambiar.');
+      const c = await api<any>('PATCH', `clients/${id}`, body);
+      return { updated: { id: c.id, name: c.name, contact: c.contact_name, email: c.email, phone: c.phone, docType: c.doc_type, docNumber: c.doc_number, city: c.city, address: c.address } };
+    },
+  },
   // ── Propuestas (cotizador en línea)
   {
     name: 'proposal_guide',
@@ -580,6 +688,7 @@ const INSTRUCTIONS = `Portal de clientes de DeerSystems (agencia de software): c
 - Una «entrega al cliente» (clientDelivery) la revisa el cliente: la aprueba o pide ajustes; cada pedido es una ronda (revisionRound).
 - Fechas AAAA-MM-DD, zona horaria de Bogotá. Para ids de proyecto, cliente, tarea o persona usa list_projects, list_clients, search_tasks y list_team.
 - Las acciones quedan en la bitácora a nombre de DeerSystems y disparan los mismos avisos que en la app. Los comentarios son internos salvo que pidan compartirlos con el cliente.
+- Clientes: get_client trae la ficha completa (datos, notas internas, accesos al portal, proyectos y documentos). Lo importante que haya que recordar de un cliente va en sus notas (add_client_note), que el cliente no ve.
 - Propuestas comerciales: lee proposal_guide, escribe el contenido.json, valida con generate_proposal (publish=false) hasta que pase y publica con publish=true. Para editar una publicada: get_proposal_content y generate_proposal con su slug y replace=true.`;
 
 function toolList() {
@@ -589,7 +698,7 @@ function toolList() {
     description: t.description,
     inputSchema: t.inputSchema,
     annotations: t.write
-      ? { title: t.title, readOnlyHint: false, destructiveHint: false, idempotentHint: t.name === 'update_task', openWorldHint: false }
+      ? { title: t.title, readOnlyHint: false, destructiveHint: t.name.startsWith('delete_'), idempotentHint: t.name.startsWith('update_') || t.name.startsWith('delete_'), openWorldHint: false }
       : { title: t.title, readOnlyHint: true, openWorldHint: false },
   }));
 }
