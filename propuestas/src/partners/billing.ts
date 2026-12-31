@@ -455,6 +455,99 @@ function allocate(receiptId: number, amountCop: number, invoiceIds: number[]): v
   }
 }
 
+// ───────── Saldo a favor ─────────
+
+/** Lo que falta por pagar de cada cuenta de cobro abierta del cliente (sin anuladas). */
+function openInvoices(clientId: number) {
+  return (sqlite.prepare("SELECT * FROM invoices WHERE client_id = ? AND status != 'anulada' ORDER BY date, id").all(clientId) as unknown as InvoiceRow[])
+    .map((inv) => ({ inv, pending: round2(inv.total_cop - appliedTo(inv.id)) }))
+    .filter((x) => x.pending > 0.5);
+}
+
+/**
+ * Saldo a favor del cliente que no quedó en ninguna cuenta de cobro: lo que deben sus cuentas abiertas menos el saldo
+ * real (facturado − abonado). Sale de abonos que sobraron en una cuenta (p. ej. uno de $1.310.000 a una de $825.000) o
+ * que no se aplicaron a ninguna.
+ */
+export function clientCredit(clientId: number): number {
+  const owed = openInvoices(clientId).reduce((n, x) => n + x.pending, 0);
+  return round2(Math.max(0, Math.min(owed, owed - statement(clientId).totals.balance)));
+}
+
+/**
+ * Aplica el saldo a favor a las cuentas abiertas (en el orden dado; si no, de la más antigua a la más nueva). Mueve lo
+ * que sobra de abonos ya registrados: primero lo que se pasó en una cuenta ya pagada, luego lo que no quedó en
+ * ninguna. Nunca usa abonos de «Poner al día» ni mueve más que el saldo a favor.
+ */
+export function applyCredit(clientId: number, order: number[] = []): { number: string; amountCop: number }[] {
+  let credit = clientCredit(clientId);
+  if (credit <= 0.5) return [];
+  const open = openInvoices(clientId);
+  const targets = [...order.map((id) => open.find((x) => x.inv.id === id)).filter((x): x is (typeof open)[number] => !!x), ...open.filter((x) => !order.includes(x.inv.id))];
+
+  // Dónde hay dinero que sobra: la parte de un abono que excede lo que debía su cuenta, o que no está en ninguna.
+  type Source = { receiptId: number; fromInvoice: number | null; available: number };
+  const sources: Source[] = [];
+  const receipts = sqlite.prepare('SELECT * FROM receipts WHERE client_id = ? AND catch_up = 0 ORDER BY date DESC, id DESC').all(clientId) as unknown as ReceiptRow[];
+  const invoices = sqlite.prepare("SELECT * FROM invoices WHERE client_id = ? AND status != 'anulada'").all(clientId) as unknown as InvoiceRow[];
+  for (const inv of invoices) {
+    let excess = round2(appliedTo(inv.id) - inv.total_cop);
+    if (excess <= 0.5) continue;
+    for (const { row, applied } of receiptsOfInvoice(inv.id).reverse()) {
+      if (row.catch_up || excess <= 0.5) continue;
+      const take = round2(Math.min(excess, applied));
+      sources.push({ receiptId: row.id, fromInvoice: inv.id, available: take });
+      excess = round2(excess - take);
+    }
+  }
+  for (const r of receipts) {
+    const used = applicationsOf(r).reduce((n, a) => n + a.amountCop, 0);
+    const free = round2(r.amount_cop - used);
+    if (free > 0.5) sources.push({ receiptId: r.id, fromInvoice: null, available: free });
+  }
+
+  const moved: { number: string; amountCop: number }[] = [];
+  const addTo = (receiptId: number, invoiceId: number, amount: number) => {
+    const row = sqlite.prepare('SELECT amount_cop FROM receipt_invoices WHERE receipt_id = ? AND invoice_id = ?').get(receiptId, invoiceId) as { amount_cop: number } | undefined;
+    if (row) sqlite.prepare('UPDATE receipt_invoices SET amount_cop = ? WHERE receipt_id = ? AND invoice_id = ?').run(round2(row.amount_cop + amount), receiptId, invoiceId);
+    else sqlite.prepare('INSERT INTO receipt_invoices (receipt_id, invoice_id, amount_cop) VALUES (?, ?, ?)').run(receiptId, invoiceId, round2(amount));
+  };
+  // Un abono aplicado directo a una cuenta pasa a repartirse (para poder mover una parte a otra).
+  const toShared = (receiptId: number) => {
+    const r = getReceipt(receiptId)!;
+    if (!r.invoice_id) return;
+    sqlite.prepare('UPDATE receipts SET invoice_id = NULL WHERE id = ?').run(r.id);
+    addTo(r.id, r.invoice_id, r.amount_cop);
+  };
+  db.transaction(() => {
+    for (const t of targets) {
+      let need = Math.min(t.pending, credit);
+      for (const src of sources) {
+        if (need <= 0.5) break;
+        const m = round2(Math.min(need, src.available));
+        if (m <= 0.5) continue;
+        if (src.fromInvoice) {
+          toShared(src.receiptId);
+          const row = sqlite.prepare('SELECT amount_cop FROM receipt_invoices WHERE receipt_id = ? AND invoice_id = ?').get(src.receiptId, src.fromInvoice) as { amount_cop: number };
+          const rest = round2(row.amount_cop - m);
+          if (rest <= 0.5) sqlite.prepare('DELETE FROM receipt_invoices WHERE receipt_id = ? AND invoice_id = ?').run(src.receiptId, src.fromInvoice);
+          else sqlite.prepare('UPDATE receipt_invoices SET amount_cop = ? WHERE receipt_id = ? AND invoice_id = ?').run(rest, src.receiptId, src.fromInvoice);
+        }
+        addTo(src.receiptId, t.inv.id, m);
+        src.available = round2(src.available - m);
+        need = round2(need - m);
+        credit = round2(credit - m);
+        const last = moved.find((x) => x.number === t.inv.number);
+        if (last) last.amountCop = round2(last.amountCop + m);
+        else moved.push({ number: t.inv.number, amountCop: m });
+      }
+      if (credit <= 0.5) break;
+    }
+  });
+  if (moved.length) reconcileInvoicePayments({ clientId });
+  return moved;
+}
+
 /**
  * Cuotas de un proyecto asociadas a una cuenta de cobro que se pagó con abonos a la cuenta (no a la cuota): se marcan
  * pagadas con la fecha del último abono, sin crear otro abono, porque el ingreso ya está en los de la cuenta.
@@ -1803,7 +1896,27 @@ export async function handleBilling(route: string, id: number, req: IncomingMess
       const r = saveReceipt(readReceipt(await withTrm(body)));
       setSendToFinance(r.id, body.sendToFinance);
       applyCatchUp(r.id);
-      json(res, 201, receiptView(await syncReceipt(getReceipt(r.id)!)));
+      // Con el saldo a favor del cliente: se aplica también a las cuentas marcadas (y después a las demás abiertas).
+      const order = Array.isArray(body.invoiceIds) ? (body.invoiceIds as unknown[]).map(Number) : body.invoiceId ? [Number(body.invoiceId)] : [];
+      const creditApplied = body.useCredit === true ? applyCredit(r.client_id, order) : [];
+      json(res, 201, { ...receiptView(await syncReceipt(getReceipt(r.id)!)), creditApplied });
+      return true;
+    }
+
+    // Saldo a favor del cliente que no está en ninguna cuenta de cobro (para aplicarlo al registrar un abono).
+    case 'GET clients/:id/credit': {
+      requireOwner(v);
+      if (!db.getClient(id)) throw new HttpError(404, 'El cliente no existe.');
+      json(res, 200, { credit: clientCredit(id) });
+      return true;
+    }
+
+    case 'POST clients/:id/credit/apply': {
+      requireOwner(v);
+      if (!db.getClient(id)) throw new HttpError(404, 'El cliente no existe.');
+      const body = await readJson(req);
+      const order = Array.isArray(body.invoiceIds) ? (body.invoiceIds as unknown[]).map(Number) : [];
+      json(res, 200, { applied: applyCredit(id, order), credit: clientCredit(id) });
       return true;
     }
 

@@ -11364,3 +11364,24 @@ button.cp-stat:hover,
 .md__table tbody tr:nth-child(even) td {
   background: rgba(148, 163, 184, 0.03);
 }
+
+/* Registrar abono: aplicar el saldo a favor del cliente */
+.apply__credit {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(126, 217, 87, 0.35);
+  border-radius: var(--r-sm);
+  background: rgba(126, 217, 87, 0.06);
+}
+
+.apply__credit span {
+  display: grid;
+  gap: 2px;
+}
+
+.apply__credit small {
+  color: var(--mute);
+}

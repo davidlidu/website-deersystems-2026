@@ -31,6 +31,10 @@ export function ReceiptForm({
   const clients = useApi<ClientOption[]>(clientId || receipt ? null : 'clients');
   const [client, setClient] = useState<number>(receipt?.clientId ?? clientId ?? 0);
   const invoices = useApi<InvoiceSummary[]>(client ? `invoices?clientId=${client}` : null);
+  // Saldo a favor que no quedó en ninguna cuenta de cobro: al registrar un abono nuevo se aplica también.
+  const creditInfo = useApi<{ credit: number }>(client && !receipt ? `clients/${client}/credit` : null);
+  const credit = creditInfo.data?.credit ?? 0;
+  const [useCredit, setUseCredit] = useState(true);
   const catchUp = useCatchUp();
   const [f, setF] = useState({
     date: receipt?.date ?? today(),
@@ -72,7 +76,8 @@ export function ReceiptForm({
   const toggleInvoice = (id: number, on: boolean) => set({ invoiceIds: on ? [...f.invoiceIds, id] : f.invoiceIds.filter((x) => x !== id) });
   // El abono se reparte en el orden en que se marcan las cuentas de cobro.
   const chosen = f.invoiceIds.map((id) => open.find((i) => i.id === id)).filter((i): i is InvoiceSummary => !!i);
-  const plan = distribute(chosen, usd ? Number(f.amountCop) : Number(f.amount), pendingOf);
+  const applyingCredit = useCredit && credit > 0.5 && chosen.length > 0;
+  const plan = distribute(chosen, (usd ? Number(f.amountCop) : Number(f.amount)) + (applyingCredit ? credit : 0), pendingOf);
 
   const submit = () =>
     run(async () => {
@@ -84,12 +89,14 @@ export function ReceiptForm({
         ...(usd ? { trm: Number(f.trm) || null, amountCop: Number(f.amountCop) || null } : {}),
         method: f.method,
         invoiceIds: f.invoiceIds,
+        ...(applyingCredit ? { useCredit: true } : {}),
         notes: f.notes,
         sendToFinance: f.sendToFinance,
         // Solo si la cambiaste: vacía vuelve a la descripción automática.
         ...(receipt && f.financeDescription !== (receipt.financeDescription ?? '') ? { financeDescription: f.financeDescription } : {}),
       };
-      const r = await api<Receipt>(receipt ? 'PATCH' : 'POST', receipt ? `receipts/${receipt.id}` : 'receipts', body);
+      const r = await api<Receipt & { creditApplied?: { number: string; amountCop: number }[] }>(receipt ? 'PATCH' : 'POST', receipt ? `receipts/${receipt.id}` : 'receipts', body);
+      if (r.creditApplied?.length) toast(`Saldo a favor aplicado: ${r.creditApplied.map((c) => `${formatMoney(c.amountCop)} a la ${c.number}`).join(', ')}.`);
       if (r.sync === 'error') toast(`Abono guardado, pero falló el Gestor: ${r.syncError}`, true);
       else if (!f.sendToFinance) toast(receipt ? 'Abono actualizado (no se envía al Gestor).' : 'Abono registrado, sin enviarlo al Gestor.');
       else toast(receipt ? 'Abono actualizado, también en tu Gestor financiero.' : 'Abono registrado en tu Gestor financiero.');
@@ -202,6 +209,18 @@ export function ReceiptForm({
                 );
               })}
             </ul>
+            {credit > 0.5 && (
+              <label className="check apply__credit">
+                <input type="checkbox" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} />
+                <span>
+                  Aplicar también el <strong>saldo a favor de {formatMoney(credit)}</strong>
+                  <small>
+                    Es dinero que el cliente ya pagó y no quedó en ninguna cuenta de cobro (un abono que sobró en otra cuenta o que no se aplicó). Por eso el
+                    saldo pendiente es menor que lo que suman sus cuentas.
+                  </small>
+                </span>
+              </label>
+            )}
             <small className="hint">
               {f.invoiceIds.length === 0
                 ? 'Sin marcar ninguna, el abono queda en la cuenta del cliente.'
