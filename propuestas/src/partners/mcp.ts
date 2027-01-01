@@ -1069,7 +1069,7 @@ const TOOLS: Tool[] = [
     title: 'Registrar abono',
     write: true,
     description:
-      'Registra un pago recibido del cliente (abono), aplicado a una cuenta de cobro (invoiceId) o repartido entre varias (invoiceIds). En USD da trm o amountCop. Cuenta en el saldo del cliente.',
+      'Registra un pago recibido del cliente (abono), aplicado a una cuenta de cobro (invoiceId) o repartido entre varias (invoiceIds). En USD da trm o amountCop. Cuenta en el saldo del cliente. Si el saldo del estado de cuenta es menor que lo que suman las cuentas abiertas, el cliente tiene saldo a favor sin aplicar: usa useCredit=true para que esas cuentas queden saldadas.',
     inputSchema: schema(
       {
         clientId: { type: 'integer' },
@@ -1083,12 +1083,16 @@ const TOOLS: Tool[] = [
         date: DATE,
         method: { type: 'string', description: 'Transferencia, Efectivo, Tarjeta… Por defecto Transferencia.' },
         notes: { type: 'string' },
+        useCredit: { type: 'boolean', description: 'Aplicar también el saldo a favor del cliente (dinero que ya pagó y no quedó en ninguna cuenta) a las cuentas indicadas.' },
       },
       ['clientId', 'amount'],
     ),
     run: async (a) => {
       const r = await api<any>('POST', 'receipts', a);
-      return { created: { id: r.id, number: r.number, date: r.date, amount: r.amount, currency: r.currency, amountCop: r.amountCop, invoiceId: r.invoiceId } };
+      return {
+        created: { id: r.id, date: r.date, amount: r.amount, currency: r.currency, amountCop: r.amountCop, applications: r.applications },
+        creditApplied: r.creditApplied,
+      };
     },
   },
 
